@@ -1,12 +1,14 @@
 import type { ReservationData } from '../types.js';
 
 export type ReservationProgressField =
+  | 'barberId'
   | 'serviceId'
   | 'requestedDate'
   | 'requestedTime'
   | 'customerName';
 
 export const REQUIRED_RESERVATION_FIELDS = [
+  'barberId',
   'serviceId',
   'requestedDate',
   'requestedTime',

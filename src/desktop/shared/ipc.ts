@@ -1,0 +1,88 @@
+﻿export const IPC_CHANNELS = {
+  runtimeStart: 'runtime:start',
+  runtimeStop: 'runtime:stop',
+  runtimeRetry: 'runtime:retry',
+  runtimeGetStatus: 'runtime:get-status',
+  runtimeStatus: 'runtime:status',
+  runtimeEvent: 'runtime:event',
+  runtimeRequestReauth: 'runtime:request-reauth',
+  diagnosticsExport: 'diagnostics:export',
+  diagnosticsGet: 'diagnostics:get',
+  configGetStatus: 'config:get-status',
+  configLoad: 'config:load',
+  configValidate: 'config:validate',
+  configSave: 'config:save',
+  configEnsureBarberCalendars: 'config:ensure-barber-calendars',
+} as const;
+
+export type RuntimeUiState =
+  | 'stopped'
+  | 'starting'
+  | 'awaiting-whatsapp-link'
+  | 'ready'
+  | 'disconnected'
+  | 'error';
+
+export type ComponentState = 'idle' | 'starting' | 'ok' | 'warning' | 'error' | 'action-required';
+
+export interface ComponentStatus {
+  state: ComponentState;
+  label: string;
+  detail: string;
+  action?: 'retry' | 'reauthorize-calendar';
+  actionLabel?: string;
+}
+
+export interface DesktopStatusSnapshot {
+  state: RuntimeUiState;
+  detail: string;
+  whatsappQrDataUrl?: string;
+  components: {
+    whatsapp: ComponentStatus;
+    calendar: ComponentStatus;
+    inbox: ComponentStatus;
+  };
+  businessName?: string;
+  calendarId?: string;
+}
+
+export interface DiagnosticEvent {
+  time: string;
+  level: 'info' | 'warning' | 'error';
+  message: string;
+}
+
+export interface DiagnosticSnapshot {
+  generatedAt: string;
+  app: { name: string; version: string; platform: string };
+  status: Omit<DesktopStatusSnapshot, 'whatsappQrDataUrl'>;
+  events: DiagnosticEvent[];
+}
+
+export interface ConfigStatus {
+  path: string;
+  exists: boolean;
+  valid: boolean;
+  businessName?: string;
+  error?: string;
+}
+
+export interface ConfigLoadResult {
+  exists: boolean;
+  config?: unknown;
+  error?: string;
+}
+
+export interface ConfigValidationResult {
+  valid: boolean;
+  error?: string;
+  field?: string;
+}
+
+export interface EnsureBarberCalendarsResult {
+  ok: boolean;
+  updated: boolean;
+  createdCount: number;
+  errors: Array<{ barberId: string; message: string }>;
+  error?: string;
+}

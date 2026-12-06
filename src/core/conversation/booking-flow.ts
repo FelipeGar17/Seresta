@@ -23,6 +23,12 @@ import {
 import {
   getAvailableAppointmentStartTimes,
 } from '../booking/appointment-availability.js';
+import {
+  getAvailableBarbers,
+  getBarberForBooking,
+  getBusinessForBarber,
+  getServicesForBarber,
+} from '../booking/barber-policy.js';
 import type { ExistingAppointment } from '../booking/appointment-schedule.js';
 import type { ReservationCalendar } from '../reservations/reservation-calendar.js';
 import type { ReservationRepository } from '../reservations/reservation-repository.js';
@@ -62,6 +68,11 @@ import {
   getLastBotQuestion,
   type FlowReply,
 } from './turn-utils.js';
+
+const getReservationId = (conversation: Conversation): string =>
+  conversation.data.barberId
+    ? `reservation:${conversation.id}:${conversation.data.barberId}`
+    : `reservation:${conversation.id}`;
 import {
   clearOfferedOptions,
   resolveOfferedOption,
@@ -73,6 +84,7 @@ import {
 // conversación; aquí solo se crea la reserva tras la confirmación final.
 
 const ACTIVE_BOOKING_STATES: ReadonlySet<ConversationState> = new Set([
+  'collecting-barber',
   'collecting-service',
   'collecting-date',
   'collecting-time',
@@ -90,6 +102,7 @@ export const isActiveBookingState = (state: ConversationState): boolean =>
 const getStateForField = (
   field: ReservationProgressField | null,
 ): ConversationState => {
+  if (field === 'barberId') return 'collecting-barber';
   if (field === 'serviceId') return 'collecting-service';
   if (field === 'requestedDate') return 'collecting-date';
   if (field === 'requestedTime') return 'collecting-time';
@@ -101,10 +114,24 @@ const getValidNextReservationField = (
   data: ReservationData,
   business: ConfiguracionNegocio,
 ): ReservationProgressField | null => {
+  const barber = data.barberId
+    ? getAvailableBarbers(business).find(
+        (candidate) => candidate.id === data.barberId,
+      )
+    : undefined;
+  if (!barber) return 'barberId';
+
   const pending = getNextReservationField(data);
   if (pending) return pending;
 
-  if (!data.serviceId || !validateService(business, data.serviceId).valid) {
+  const barberBusiness = {
+    ...getBusinessForBarber(business, barber),
+    services: getServicesForBarber(business, barber.id),
+  };
+  if (
+    !data.serviceId ||
+    !validateService(barberBusiness, data.serviceId).valid
+  ) {
     return 'serviceId';
   }
   if (!data.requestedDate || Number.isNaN(data.requestedDate.getTime())) {
@@ -171,6 +198,7 @@ export interface BookingFlowInput {
   conversation: Conversation;
   intake: ReservationIntake;
   intentOverride?: ConversationIntent;
+  barberSelectedInTurn?: boolean;
   business: ConfiguracionNegocio;
   reservations: ReservationRepository;
   calendar: ReservationCalendar;
@@ -188,6 +216,7 @@ export async function handleBookingFlow(
     reservations,
     calendar,
     intentOverride,
+    barberSelectedInTurn = false,
     message,
     now,
   } = input;
@@ -312,10 +341,12 @@ export async function handleBookingFlow(
     ? mergeReservationData(conversation.data, incomingData)
     : { ...conversation.data };
 
-  // Una respuesta sin prefijo solo es un nombre si el bot lo estaba pidiendo.
+  // Una respuesta sin prefijo solo es un nombre si el bot lo estaba pidiendo
+  // y el mensaje no se usó ya para elegir o cambiar de barbero en este turno.
   // Se reutiliza el texto corregido del análisis para no incorporar errores
   // ortográficos de cortesías al nombre.
   if (
+    !barberSelectedInTurn &&
     !intake.data.customerName &&
     pendingBeforeMerge === 'customerName' &&
     (intent === 'unknown' || intent === 'thanks')
@@ -329,7 +360,8 @@ export async function handleBookingFlow(
   }
 
   const hasRecognizedBookingData = Boolean(
-    intake.data.serviceId ||
+    barberSelectedInTurn ||
+      intake.data.serviceId ||
       intake.data.requestedDate ||
       intake.data.requestedTime ||
       intake.data.ambiguousTime ||
@@ -387,7 +419,7 @@ async function handleConfirmationTurn(
       now,
       reservations,
       calendar,
-      `reservation:${conversation.id}`,
+      getReservationId(conversation),
     );
 
     if (schedule.status !== 'valid') {
@@ -505,13 +537,24 @@ export async function validateScheduleWithCalendar(
   calendar: ReservationCalendar,
   excludeReservationId: string,
 ): Promise<ReservationScheduleResult> {
-  const localSchedule = validateReservationSchedule(business, data, now);
+  if (!data.barberId) return { status: 'incomplete' };
+
+  const barber = getBarberForBooking(business, data.barberId);
+  const barberBusiness = {
+    ...getBusinessForBarber(business, barber),
+    services: getServicesForBarber(business, barber.id),
+  };
+  const localSchedule = validateReservationSchedule(
+    barberBusiness,
+    data,
+    now,
+  );
   if (localSchedule.status === 'invalid') return localSchedule;
   if (!data.serviceId || !data.requestedDate || data.ambiguousTime) {
     return localSchedule;
   }
 
-  const serviceResult = validateService(business, data.serviceId);
+  const serviceResult = validateService(barberBusiness, data.serviceId);
   if (!serviceResult.valid) {
     return {
       status: 'invalid',
@@ -522,17 +565,18 @@ export async function validateScheduleWithCalendar(
 
   const businessDate = getDateOnly(data.requestedDate);
   const existingAppointments = await getExistingAppointmentsForDate(
-    business,
+    barberBusiness,
     businessDate,
     reservations,
     calendar,
     excludeReservationId,
+    barber.id,
   );
 
   if (localSchedule.status === 'incomplete') {
     return {
       ...localSchedule,
-      availableStarts: getAvailableAppointmentStartTimes(business, {
+      availableStarts: getAvailableAppointmentStartTimes(barberBusiness, {
         dateOnly: businessDate,
         durationMinutes: serviceResult.value.durationMinutes,
         now,
@@ -542,7 +586,7 @@ export async function validateScheduleWithCalendar(
   }
 
   return validateReservationSchedule(
-    business,
+    barberBusiness,
     data,
     now,
     existingAppointments,
@@ -555,6 +599,7 @@ async function getExistingAppointmentsForDate(
   reservations: ReservationRepository,
   calendar: ReservationCalendar,
   excludeReservationId: string,
+  barberId: string,
 ): Promise<ExistingAppointment[]> {
   const nextBusinessDate = addDays(businessDate, 1);
   const from = combineDateAndTime(businessDate, '00:00', business.timezone);
@@ -575,7 +620,12 @@ async function getExistingAppointmentsForDate(
   return [
     ...calendarAppointments,
     ...localReservations
-      .filter((reservation) => reservation.id !== excludeReservationId)
+      .filter(
+        (reservation) =>
+          reservation.id !== excludeReservationId &&
+          (reservation.barberId === undefined ||
+            reservation.barberId === barberId),
+      )
       .map((reservation) => ({
         startsAt: reservation.startsAt,
         endsAt: reservation.endsAt,
@@ -605,7 +655,7 @@ async function finishBookingTurnWithSchedule(
       now,
       reservations,
       calendar,
-      `reservation:${conversation.id}`,
+      getReservationId(conversation),
     ));
   const noAvailableStarts =
     schedule.status === 'incomplete' &&
@@ -703,7 +753,9 @@ async function finishBookingTurnWithSchedule(
     setOfferedOptions(
       conversation,
       'service',
-      getSelectableServices(business).map((service) => service.id),
+      getSelectableServices(business, data.barberId).map(
+        (service) => service.id,
+      ),
     );
   } else if (offeredTimeStarts) {
     setOfferedOptions(
@@ -767,7 +819,7 @@ async function confirmBooking(
     now,
     reservations,
     calendar,
-    `reservation:${conversation.id}`,
+    getReservationId(conversation),
   );
   if (schedule.status !== 'valid') {
     return finishBookingTurn(
@@ -783,13 +835,18 @@ async function confirmBooking(
     );
   }
 
+  const barberId = conversation.data.barberId;
+  if (!barberId) {
+    throw new Error('No se puede confirmar una cita sin un barbero elegido.');
+  }
   const pendingReservation = {
-    id: `reservation:${conversation.id}`,
+    id: getReservationId(conversation),
     businessId: conversation.businessId,
     contactId: conversation.contactId,
     whatsappId: conversation.whatsappId,
     customerPhone: conversation.customerPhone,
     customerName: summary.customerName,
+    barberId,
     serviceId: summary.service.id,
     startsAt: schedule.slot.startsAt,
     endsAt: schedule.slot.endsAt,
@@ -837,8 +894,10 @@ async function confirmBooking(
       `La reserva "${pendingReservation.id}" no quedó persistida.`,
     );
   }
+  const barber = getBarberForBooking(business, barberId);
+  const barberBusiness = getBusinessForBarber(business, barber);
   const googleCalendarEventId = await calendar.createReservationEvent(
-    business,
+    barberBusiness,
     storedReservation,
   );
   const reservation = {

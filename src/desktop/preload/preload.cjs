@@ -1,0 +1,43 @@
+﻿const { contextBridge, ipcRenderer } = require('electron');
+
+const IPC_CHANNELS = {
+  runtimeStart: 'runtime:start',
+  runtimeStop: 'runtime:stop',
+  runtimeRetry: 'runtime:retry',
+  runtimeGetStatus: 'runtime:get-status',
+  runtimeStatus: 'runtime:status',
+  runtimeEvent: 'runtime:event',
+  runtimeRequestReauth: 'runtime:request-reauth',
+  diagnosticsExport: 'diagnostics:export',
+  diagnosticsGet: 'diagnostics:get',
+  configGetStatus: 'config:get-status',
+  configLoad: 'config:load',
+  configValidate: 'config:validate',
+  configSave: 'config:save',
+  configEnsureBarberCalendars: 'config:ensure-barber-calendars',
+};
+
+contextBridge.exposeInMainWorld('seresta', {
+  startRuntime: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStart),
+  stopRuntime: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStop),
+  retryRuntime: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeRetry),
+  requestCalendarReauth: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeRequestReauth),
+  getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeGetStatus),
+  getDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.diagnosticsGet),
+  exportDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.diagnosticsExport),
+  getConfigStatus: () => ipcRenderer.invoke(IPC_CHANNELS.configGetStatus),
+  loadConfig: () => ipcRenderer.invoke(IPC_CHANNELS.configLoad),
+  validateConfig: (input) => ipcRenderer.invoke(IPC_CHANNELS.configValidate, input),
+  saveConfig: (input) => ipcRenderer.invoke(IPC_CHANNELS.configSave, input),
+  ensureBarberCalendars: () => ipcRenderer.invoke(IPC_CHANNELS.configEnsureBarberCalendars),
+  onStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on(IPC_CHANNELS.runtimeStatus, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.runtimeStatus, listener);
+  },
+  onRuntimeEvent: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on(IPC_CHANNELS.runtimeEvent, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.runtimeEvent, listener);
+  },
+});

@@ -4,6 +4,13 @@ import type {
   ReservationData,
 } from '../types.js';
 import {
+  findBarber,
+  getActiveBarbers,
+  getAvailableBarbers,
+  getBusinessForBarber,
+  getServicesForBarber,
+} from '../booking/barber-policy.js';
+import {
   DEFAULT_APPOINTMENT_INTERVAL_MINUTES,
   formatMinutesAsTime,
   getDayScheduleSegments,
@@ -118,6 +125,7 @@ const formatReservationDetails = (
   timeZone: string,
 ): string[] => [
   `• ✂️ Servicio: ${summary.service.name}`,
+  ...(summary.barberName ? [`• 💈 Barbero: ${summary.barberName}`] : []),
   `• 📅 Fecha: ${formatBusinessDate(summary.startsAt, timeZone)}`,
   `• 🕒 Hora: ${formatBusinessTime(summary.startsAt, timeZone)}`,
   `• 👤 Nombre: ${summary.customerName}`,
@@ -145,19 +153,57 @@ export const CONFIRMATION_OPTIONS =
 // Catálogo activo en el mismo orden que la lista numerada del prompt.
 export const getSelectableServices = (
   business?: ConfiguracionNegocio,
+  barberId?: string,
 ): ConfiguracionNegocio['services'] =>
-  business?.services
-    .filter((service) => service.active)
-    .slice(0, MAX_NUMBERED_OPTIONS) ?? [];
+  business
+    ? (barberId
+        ? getServicesForBarber(business, barberId)
+        : business.services.filter((service) => service.active)
+      ).slice(0, MAX_NUMBERED_OPTIONS)
+    : [];
+
+export const getBarberSelectionReply = (
+  business: ConfiguracionNegocio,
+): string => {
+  const barbers = getAvailableBarbers(business);
+  if (barbers.length === 0) {
+    const active = getActiveBarbers(business);
+    return active.length > 0
+      ? 'No puedo ofrecer una reserva porque los barberos activos aún no tienen un calendario disponible. Contacta al negocio para que lo configure.'
+      : 'En este momento no hay barberos activos para atender la solicitud.';
+  }
+
+  return [
+    '✂️ ¿Con qué barbero deseas atenderte?',
+    '',
+    ...barbers
+      .slice(0, MAX_NUMBERED_OPTIONS)
+      .map((barber, index) => `${index + 1}. ${barber.name}`),
+    '',
+    OPTION_SELECTION_INSTRUCTION,
+    'También puedes escribir el nombre.',
+  ].join('\n');
+};
 
 export const getFieldPrompt = (
   field: ReservationProgressField,
   business?: ConfiguracionNegocio,
+  barberId?: string,
 ): string => {
+  if (field === 'barberId') {
+    return business
+      ? getBarberSelectionReply(business)
+      : '✂️ ¿Con qué barbero deseas atenderte?';
+  }
   if (field === 'serviceId') {
-    const services = getSelectableServices(business);
+    const services = getSelectableServices(business, barberId);
+    const barberName = barberId
+      ? business?.barbers?.find((barber) => barber.id === barberId)?.name
+      : undefined;
     return [
-      '✂️ ¿Qué servicio deseas agendar?',
+      barberName
+        ? `✂️ ¿Qué servicio deseas agendar con ${barberName}?`
+        : '✂️ ¿Qué servicio deseas agendar?',
       ...(services.length > 0
         ? [
             '',
@@ -242,7 +288,7 @@ export const getPromptForData = (
 ): string =>
   field === 'requestedTime' && data.ambiguousTime
     ? getTimeClarificationPrompt(data.ambiguousTime)
-    : getFieldPrompt(field, business);
+    : getFieldPrompt(field, business, data.barberId);
 
 type TimePeriod = NonNullable<ReservationData['requestedTimeOfDay']>;
 
@@ -461,7 +507,14 @@ export const getScheduleRejectionReply = (
       break;
   }
 
-  const nextStep = getNextStepForSchedule(issue, business);
+  const barber = data.barberId
+    ? findBarber(business, data.barberId)
+    : undefined;
+  const effectiveBusiness =
+    barber?.googleCalendarId?.trim()
+      ? getBusinessForBarber(business, barber)
+      : business;
+  const nextStep = getNextStepForSchedule(issue, effectiveBusiness);
   const hasAlternatives = Boolean(issue.alternatives?.length);
   return [
     `⚠️ ${reason}`,
@@ -469,7 +522,7 @@ export const getScheduleRejectionReply = (
     `👉 ${
       hasAlternatives
         ? 'Indícame cuál prefieres y volveré a comprobar que siga disponible.'
-        : getFieldPrompt(issue.field, business)
+        : getFieldPrompt(issue.field, business, data.barberId)
     }`,
   ].join('\n');
 };

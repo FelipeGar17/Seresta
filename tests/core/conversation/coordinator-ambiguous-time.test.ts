@@ -3,12 +3,13 @@ import type { ConfiguracionNegocio } from '../../../src/core/types.js';
 import { parseBusinessConfig } from '../../../src/config/load-config.js';
 import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 // Jueves; "mañana" = viernes 2026-10-16. El viernes se atiende de 08:00 a 18:00.
 const now = new Date('2026-10-15T15:00:00.000Z');
 
 const business = (): ConfiguracionNegocio =>
-  parseBusinessConfig({
+  withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería',
     zonaHoraria: 'America/Bogota',
@@ -27,7 +28,7 @@ const business = (): ConfiguracionNegocio =>
     horariosAtencion: {
       friday: [{ abreA: '08:00', cierraA: '18:00' }],
     },
-  });
+  }));
 
 const setup = () => {
   const store = new MemoryConversationStore();

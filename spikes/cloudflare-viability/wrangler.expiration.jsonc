@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seresta-expiration-viability",
+  "main": "src/expiration-strategies.ts",
+  "compatibility_date": "2026-11-10",
+  "workflows": [
+    {
+      "name": "conversation-expiry",
+      "binding": "CONVERSATION_EXPIRY",
+      "class_name": "ConversationExpiryWorkflow"
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "seresta-viability",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

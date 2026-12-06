@@ -5,12 +5,22 @@ import type {
   Identifier,
 } from '../types.js';
 import { analyzeReservationMessage } from '../booking/reservation-intake.js';
+import {
+  getActiveBarbers,
+  getAvailableBarbers,
+  getBusinessWithBarberServices,
+  getServicesForBarber,
+} from '../booking/barber-policy.js';
 import { detectIntentDetailed } from '../nlp/intent-detector.js';
 import {
   getBookingResumePrompt,
   handleBookingFlow,
   isActiveBookingState,
 } from './booking-flow.js';
+import {
+  findMentionedBarbers,
+  isBarberChangeRequest,
+} from './barber-selection.js';
 import {
   getAvailabilityInquiryResumePrompt,
   handleAvailabilityInquiry,
@@ -29,6 +39,7 @@ import {
   getIntentClarificationReply,
   getUnrecognizedEntryReply,
 } from './entry-replies.js';
+import { mergeReservationData } from './reservation-progress.js';
 import {
   handlePostConfirmationAcknowledgment,
   isPostConfirmationAcknowledgment,
@@ -44,6 +55,15 @@ import {
   getLastBotQuestion,
   getShortReplyContext,
 } from './turn-utils.js';
+import {
+  clearOfferedOptions,
+  resolveOfferedOption,
+  setOfferedOptions,
+} from './offered-options.js';
+import {
+  getBarberSelectionReply,
+  getSelectableServices,
+} from './booking-replies.js';
 
 export const CONVERSATION_TTL_MINUTES = 10;
 
@@ -124,11 +144,38 @@ export class ConversationCoordinator {
         };
       }
     }
+    const mentionedBarbers = findMentionedBarbers(
+      input.message,
+      input.business,
+    );
+    const mentionedBarber =
+      mentionedBarbers.length === 1
+        ? getAvailableBarbers(input.business).find(
+            (barber) => barber.id === mentionedBarbers[0]?.id,
+          )
+        : undefined;
+    const existingBarberId = existing?.data.barberId;
+    const existingIntakeBarber = existingBarberId
+      ? getAvailableBarbers(input.business).find(
+          (barber) => barber.id === existingBarberId,
+        )
+      : undefined;
+    const intakeBarberId =
+      mentionedBarber?.id ?? existingIntakeBarber?.id;
+    const intakeServices = intakeBarberId
+      ? getServicesForBarber(input.business, intakeBarberId)
+      : undefined;
+    const intakeOptions = {
+      now,
+      ...(intakeServices
+        ? { serviceIds: intakeServices.map((service) => service.id) }
+        : {}),
+    };
     const shortReplyContext = existing
       ? getShortReplyContext(existing)
       : undefined;
     let intake = analyzeReservationMessage(input.message, input.business, {
-      now,
+      ...intakeOptions,
       shortReplyContext,
     });
 
@@ -143,8 +190,26 @@ export class ConversationCoordinator {
       existing.updatedAt = now;
       await this.store.update(existing);
       existing = null;
+      const newMentionedBarbers = findMentionedBarbers(
+        input.message,
+        input.business,
+      );
+      const newBarber =
+        newMentionedBarbers.length === 1
+          ? getAvailableBarbers(input.business).find(
+              (barber) => barber.id === newMentionedBarbers[0]?.id,
+            )
+          : undefined;
       intake = analyzeReservationMessage(input.message, input.business, {
         now,
+        ...(newBarber
+          ? {
+              serviceIds: getServicesForBarber(
+                input.business,
+                newBarber.id,
+              ).map((service) => service.id),
+            }
+          : {}),
       });
     }
 
@@ -211,11 +276,14 @@ export class ConversationCoordinator {
       return { conversation, reply, nextField: null };
     }
 
-    const activeBooking = existing
-      ? isActiveBookingState(existing.state)
-      : false;
     const activeAvailabilityInquiry =
-      existing?.state === 'checking-availability';
+      existing?.state === 'checking-availability' ||
+      (existing?.state === 'collecting-barber' &&
+        existing.intent === 'check-availability');
+    const activeBooking =
+      existing !== null &&
+      isActiveBookingState(existing.state) &&
+      !activeAvailabilityInquiry;
     const startsBooking = effectiveIntent === 'book-appointment';
     const hasAvailabilityDetails = Boolean(
       intake.data.serviceId ||
@@ -244,7 +312,15 @@ export class ConversationCoordinator {
       intake.data.serviceId !== undefined &&
       /^y\b/u.test(intake.analysis.detection.normalized) &&
       detectIntentDetailed(previousIncoming.text, {
-        services: input.business.services,
+        services: intakeBarberId
+          ? getServicesForBarber(input.business, intakeBarberId).map(
+              ({ id, name, aliases }) => ({ id, name, aliases }),
+            )
+          : input.business.services.map(({ id, name, aliases }) => ({
+              id,
+              name,
+              aliases,
+            })),
       }).intent === 'check-prices';
     const catalogIntent = isPriceFollowUp
       ? 'check-prices'
@@ -284,6 +360,145 @@ export class ConversationCoordinator {
       return { conversation, reply, nextField };
     }
 
+    let barberSelectedInTurn = false;
+    const schedulingFlow =
+      (activeBooking ||
+        startsBooking ||
+        startsAvailabilityInquiry ||
+        continuesAvailabilityInquiry) &&
+      !isCatalogIntent(catalogIntent);
+    if (schedulingFlow) {
+      const activeBarbers = getActiveBarbers(input.business);
+      const availableBarbers = getAvailableBarbers(input.business);
+      const mentioned = findMentionedBarbers(input.message, input.business);
+      const normalized = intake.analysis.detection.normalized;
+      const changingBarber =
+        isBarberChangeRequest(normalized) ||
+        (mentioned.length > 0 &&
+          (mentioned.length !== 1 ||
+            mentioned[0]?.id !== conversation.data.barberId));
+
+      const offeredBarber = resolveOfferedOption(
+        conversation,
+        normalized,
+        'barber',
+      );
+      const requestedBarberId =
+        offeredBarber ??
+        (mentioned.length === 1 ? mentioned[0]?.id : undefined);
+      const requestedBarber = requestedBarberId
+        ? availableBarbers.find(
+            (barber) => barber.id === requestedBarberId,
+          )
+        : undefined;
+      const currentBarber = conversation.data.barberId
+        ? availableBarbers.find(
+            (barber) => barber.id === conversation.data.barberId,
+          )
+        : undefined;
+      const needsSelection =
+        existing?.state === 'collecting-barber' ||
+        changingBarber ||
+        (!currentBarber &&
+          !(activeBarbers.length === 1 && availableBarbers.length === 1));
+      const selectedBarber =
+        requestedBarber ??
+        (!needsSelection && currentBarber
+          ? currentBarber
+          : !needsSelection &&
+              activeBarbers.length === 1 &&
+              availableBarbers.length === 1
+            ? availableBarbers[0]
+            : undefined);
+      const inquiry =
+        startsAvailabilityInquiry || continuesAvailabilityInquiry;
+      const conversationIntent = inquiry
+        ? 'check-availability'
+        : 'book-appointment';
+
+      conversation.intent = conversationIntent;
+
+      if (!selectedBarber) {
+        conversation.data = mergeReservationData(
+          conversation.data,
+          intake.data,
+        );
+        if (changingBarber || !currentBarber) {
+          delete conversation.data.barberId;
+          delete conversation.data.startsAt;
+          delete conversation.data.endsAt;
+          delete conversation.data.occupiedEndsAt;
+        }
+
+        if (availableBarbers.length === 0) {
+          const reply = getBarberSelectionReply(input.business);
+          conversation.state = 'completed';
+          clearOfferedOptions(conversation);
+          appendTurnMessages(conversation, input.message, reply, now);
+          await this.persistConversation(
+            conversation,
+            existing !== null,
+            input.messageId,
+          );
+          return { conversation, reply, nextField: null };
+        }
+
+        const reply = [
+          mentioned.length > 0
+            ? 'Ese barbero no está disponible para nuevas citas.'
+            : undefined,
+          getBarberSelectionReply(input.business),
+        ]
+          .filter((line): line is string => line !== undefined)
+          .join('\n\n');
+        conversation.state = 'collecting-barber';
+        setOfferedOptions(
+          conversation,
+          'barber',
+          availableBarbers.map((barber) => barber.id),
+        );
+        appendTurnMessages(conversation, input.message, reply, now);
+        await this.persistConversation(
+          conversation,
+          existing !== null,
+          input.messageId,
+        );
+        return { conversation, reply, nextField: 'barberId' };
+      }
+
+      const previousBarberId = conversation.data.barberId;
+      conversation.data.barberId = selectedBarber.id;
+      barberSelectedInTurn =
+        previousBarberId !== selectedBarber.id ||
+        existing?.state === 'collecting-barber' ||
+        offeredBarber !== undefined;
+      if (previousBarberId !== selectedBarber.id) {
+        delete conversation.data.startsAt;
+        delete conversation.data.endsAt;
+        delete conversation.data.occupiedEndsAt;
+        clearOfferedOptions(conversation);
+        const allowedServices = getServicesForBarber(
+          input.business,
+          selectedBarber.id,
+        );
+        if (
+          conversation.data.serviceId &&
+          !allowedServices.some(
+            (service) => service.id === conversation.data.serviceId,
+          )
+        ) {
+          delete conversation.data.serviceId;
+        }
+        if (activeBooking) conversation.state = 'collecting-service';
+      }
+
+      if (inquiry) {
+        conversation.state = 'checking-availability';
+      } else if (conversation.state === 'collecting-barber') {
+        conversation.state = 'collecting-service';
+      }
+    }
+
     if (startsAvailabilityInquiry || continuesAvailabilityInquiry) {
       const { reply, nextField } = await handleAvailabilityInquiry({
         conversation,
@@ -315,11 +530,35 @@ export class ConversationCoordinator {
       return { conversation, reply, nextField };
     }
 
-    // Una consulta de catálogo se responde sin tocar los datos ni el estado de
-    // una reserva en curso; después se retoma la pregunta pendiente.
+    // Las consultas de catálogo conservan el borrador, salvo que nombren
+    // explícitamente otro barbero durante una reserva activa.
     if (isCatalogIntent(catalogIntent)) {
+      if (
+        activeBooking &&
+        mentionedBarber &&
+        conversation.data.barberId !== mentionedBarber.id
+      ) {
+        conversation.data.barberId = mentionedBarber.id;
+        delete conversation.data.startsAt;
+        delete conversation.data.endsAt;
+        delete conversation.data.occupiedEndsAt;
+        clearOfferedOptions(conversation);
+        if (
+          conversation.data.serviceId &&
+          !getServicesForBarber(input.business, mentionedBarber.id).some(
+            (service) => service.id === conversation.data.serviceId,
+          )
+        ) {
+          delete conversation.data.serviceId;
+        }
+        conversation.state = 'collecting-service';
+      }
+
+      const catalogBusiness = intakeBarberId
+        ? getBusinessWithBarberServices(input.business, intakeBarberId)
+        : input.business;
       const catalogReply = buildCatalogReply(
-        input.business,
+        catalogBusiness,
         catalogIntent,
         intake.analysis,
       );
@@ -330,6 +569,15 @@ export class ConversationCoordinator {
         const resume = getBookingResumePrompt(conversation, input.business);
         nextField = resume.nextField;
         followUp = resume.followUp;
+        if (nextField === 'serviceId') {
+          setOfferedOptions(
+            conversation,
+            'service',
+            getSelectableServices(input.business, conversation.data.barberId).map(
+              (service) => service.id,
+            ),
+          );
+        }
       } else if (activeAvailabilityInquiry) {
         const resume = getAvailabilityInquiryResumePrompt(
           conversation.data,
@@ -397,6 +645,7 @@ export class ConversationCoordinator {
       conversation,
       intake,
       intentOverride: menuSelectionIntent,
+      barberSelectedInTurn,
       business: input.business,
       reservations: this.reservations,
       calendar: this.calendar,

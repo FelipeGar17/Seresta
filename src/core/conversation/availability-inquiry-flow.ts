@@ -35,11 +35,19 @@ import {
 const NO_RESERVATION_NOTE =
   'Para reservar, escribe *agendar*. Aún no he creado ninguna cita.';
 
-const createServicePrompt = (business: ConfiguracionNegocio): string => {
-  const services = getSelectableServices(business);
+const createServicePrompt = (
+  business: ConfiguracionNegocio,
+  barberId?: string,
+): string => {
+  const services = getSelectableServices(business, barberId);
+  const barberName = barberId
+    ? business.barbers?.find((barber) => barber.id === barberId)?.name
+    : undefined;
 
   return [
-    '✂️ ¿Para qué servicio quieres consultar la disponibilidad?',
+    barberName
+      ? `✂️ ¿Para qué servicio quieres consultar la disponibilidad con ${barberName}?`
+      : '✂️ ¿Para qué servicio quieres consultar la disponibilidad?',
     ...(services.length > 0
       ? [
           '',
@@ -62,9 +70,16 @@ export const getAvailabilityInquiryResumePrompt = (
   data: ReservationData,
   business: ConfiguracionNegocio,
 ): FlowReply => {
+  if (!data.barberId) {
+    return {
+      reply: getPromptForData('barberId', data, business),
+      nextField: 'barberId',
+    };
+  }
+
   if (!data.serviceId) {
     return {
-      reply: createServicePrompt(business),
+      reply: createServicePrompt(business, data.barberId),
       nextField: 'serviceId',
     };
   }
@@ -204,7 +219,7 @@ export async function handleAvailabilityInquiry(
     }
 
     const reason = 'Ese servicio no está disponible actualmente.';
-    const reply = `${reason}\n\n${createServicePrompt(business)}`;
+    const reply = `${reason}\n\n${createServicePrompt(business, data.barberId)}`;
     return finishInquiryTurn(
       conversation,
       data,
@@ -346,7 +361,9 @@ const finishInquiryTurn = (
     setOfferedOptions(
       conversation,
       'service',
-      getSelectableServices(business).map((service) => service.id),
+      getSelectableServices(business, data.barberId).map(
+        (service) => service.id,
+      ),
     );
   } else {
     clearOfferedOptions(conversation);

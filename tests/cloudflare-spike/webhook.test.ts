@@ -4,32 +4,88 @@ import worker, {
   type D1Database,
   type Env,
 } from '../../spikes/cloudflare-viability/src/index.js';
+import { MAX_WEBHOOK_BODY_BYTES } from '../../spikes/cloudflare-viability/src/webhook-policy.js';
+import {
+  parseWebhookEvents,
+  toIncomingConversationMessage,
+} from '../../spikes/cloudflare-viability/src/webhook-events.js';
+import {
+  resolveBusiness,
+  type BusinessDirectoryEntry,
+} from '../../spikes/cloudflare-viability/src/business-resolver.js';
+import { parseBusinessConfig } from '../../src/config/load-config.js';
+import { ConversationCoordinator } from '../../src/core/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../src/core/conversation/memory-store.js';
 
 const VERIFY_TOKEN = 'local-test-verify-token';
 const APP_SECRET = 'local-test-app-secret';
+const syntheticBusiness = parseBusinessConfig({
+  businessId: 'synthetic-business',
+  nombre: 'Barbería de prueba',
+  zonaHoraria: 'America/Bogota',
+  whatsappNumero: '+573000000000',
+  calendarId: 'synthetic-calendar',
+  servicios: [
+    {
+      id: 'synthetic-service',
+      nombre: 'Corte de prueba',
+      precio: 0,
+      duracionMinutos: 30,
+      activo: true,
+    },
+  ],
+  horariosAtencion: {
+    monday: [{ abreA: '08:00', cierraA: '18:00' }],
+  },
+});
 
 const makeDatabase = () => {
   const messages = new Set<string>();
+  const receivedAt = new Map<string, string>();
   const database: D1Database = {
     prepare(query: string) {
-      if (!query.startsWith('INSERT OR IGNORE INTO webhook_messages')) {
+      if (
+        !query.startsWith('INSERT OR IGNORE INTO webhook_messages') &&
+        query !== 'DELETE FROM webhook_messages WHERE received_at < ?'
+      ) {
         throw new Error(`Unexpected SQL in webhook spike: ${query}`);
       }
       let messageId = '';
+      let timestamp = '';
+      let cutoff = '';
       return {
-        bind(id: string) {
-          messageId = id;
+        bind(...values: string[]) {
+          if (query.startsWith('INSERT OR IGNORE')) {
+            [messageId, timestamp] = values;
+          } else {
+            [cutoff] = values;
+          }
           return this;
         },
         async run() {
+          if (query.startsWith('DELETE')) {
+            let deleted = 0;
+            for (const [id, received] of receivedAt) {
+              if (received < cutoff) {
+                receivedAt.delete(id);
+                messages.delete(id);
+                deleted += 1;
+              }
+            }
+            return { success: true, meta: { changes: deleted } };
+          }
           const wasInserted = !messages.has(messageId);
           messages.add(messageId);
+          if (wasInserted) receivedAt.set(messageId, timestamp);
           return { success: true, meta: { changes: wasInserted ? 1 : 0 } };
+        },
+        async first<T>() {
+          throw new Error('Unexpected D1 read in webhook-only test');
         },
       };
     },
   };
-  return { database, messages };
+  return { database, messages, receivedAt };
 };
 
 const signedPost = (body: string): Request => {
@@ -46,18 +102,44 @@ const payloadWithMessage = (id: string): string =>
     object: 'whatsapp_business_account',
     entry: [
       {
+        id: 'synthetic-business-account',
         changes: [
           {
             field: 'messages',
-            value: { messages: [{ id, from: 'private-contact' }] },
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: {
+                display_phone_number: '15550000000',
+                phone_number_id: 'synthetic-phone-number',
+              },
+              contacts: [
+                {
+                  profile: { name: 'Synthetic Contact' },
+                  wa_id: '15551111111',
+                },
+              ],
+              messages: [
+                {
+                  from: '15551111111',
+                  id,
+                  timestamp: '1794500000',
+                  type: 'text',
+                  text: { body: 'Synthetic test message [local:TEST-LOCAL]' },
+                },
+              ],
+            },
           },
         ],
       },
     ],
   });
 
-const makeEnv = (): { env: Env; messages: Set<string> } => {
-  const { database, messages } = makeDatabase();
+const makeEnv = (): {
+  env: Env;
+  messages: Set<string>;
+  receivedAt: Map<string, string>;
+} => {
+  const { database, messages, receivedAt } = makeDatabase();
   return {
     env: {
       DB: database,
@@ -65,6 +147,7 @@ const makeEnv = (): { env: Env; messages: Set<string> } => {
       META_APP_SECRET: APP_SECRET,
     },
     messages,
+    receivedAt,
   };
 };
 
@@ -104,17 +187,189 @@ describe('Cloudflare webhook viability spike', () => {
     expect(messages.size).toBe(0);
   });
 
+  it('rejects webhook bodies over the limit before parsing or persistence', async () => {
+    const { env, messages } = makeEnv();
+    const response = await worker.fetch(
+      new Request('https://seresta.example/webhook', {
+        method: 'POST',
+        body: new Uint8Array(MAX_WEBHOOK_BODY_BYTES + 1),
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(413);
+    expect(messages.size).toBe(0);
+  });
+
   it('persists message IDs idempotently and does not store contact data', async () => {
     const { env, messages } = makeEnv();
     const body = payloadWithMessage('wamid.test-message');
 
     const first = await worker.fetch(signedPost(body), env);
-    const retry = await worker.fetch(signedPost(body), env);
+    const retries = await Promise.all(
+      Array.from({ length: 8 }, () => worker.fetch(signedPost(body), env)),
+    );
 
     expect(first.status).toBe(200);
-    expect(retry.status).toBe(200);
+    expect(retries.every((response) => response.status === 200)).toBe(true);
+    await expect(first.json()).resolves.toEqual({
+      status: 'accepted',
+      messageCount: 1,
+      textMessageCount: 1,
+      statusCount: 0,
+      unsupportedMessageCount: 0,
+      invalidMessageCount: 0,
+    });
     expect(messages).toEqual(new Set(['wamid.test-message']));
-    expect([...messages].join()).not.toContain('private-contact');
+    expect([...messages].join()).not.toContain('15551111111');
+  });
+
+  it('delivers synthetic webhook text to the shared conversation coordinator', async () => {
+    const parsed = parseWebhookEvents(
+      JSON.parse(payloadWithMessage('wamid.synthetic-core-contract')),
+    );
+    const message = parsed.textMessages[0];
+    if (!message) throw new Error('Expected a normalized synthetic text message');
+
+    const resolution = resolveBusiness({
+      message: message.body,
+      businesses: [
+        {
+          business: syntheticBusiness,
+          routingCode: 'TEST-LOCAL',
+          city: 'Bogotá',
+          active: true,
+        } satisfies BusinessDirectoryEntry,
+      ],
+      now: message.receivedAt,
+    });
+    if (resolution.kind !== 'resolved') {
+      throw new Error('Expected the synthetic routing code to resolve a local');
+    }
+
+    const input = toIncomingConversationMessage(
+      message,
+      resolution.business,
+    );
+    expect(input).toEqual({
+      business: syntheticBusiness,
+      contactId: '15551111111',
+      whatsappId: '15551111111',
+      messageId: 'wamid.synthetic-core-contract',
+      receivedAt: new Date(1_794_500_000_000),
+      message: 'Synthetic test message',
+    });
+
+    const coordinator = new ConversationCoordinator(
+      new MemoryConversationStore(),
+    );
+    const result = await coordinator.handleMessage(input);
+
+    expect(result.conversation.businessId).toBe('synthetic-business');
+    expect(result.conversation.contactId).toBe('15551111111');
+    expect(result.conversation.whatsappId).toBe('15551111111');
+    expect(result.reply).toMatch(/agendar una cita/i);
+  });
+
+  it('uses the business-scoped sender ID and classifies non-text messages', async () => {
+    const { env, messages } = makeEnv();
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messages: [
+                  {
+                    id: 'wamid.synthetic-interactive',
+                    from_user_id: 'US.synthetic-user',
+                    timestamp: '1794500000',
+                    type: 'interactive',
+                    interactive: {
+                      type: 'button_reply',
+                      button_reply: {
+                        id: 'book',
+                        title: 'Agendar',
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const response = await worker.fetch(signedPost(body), env);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      messageCount: 1,
+      textMessageCount: 0,
+      statusCount: 0,
+      unsupportedMessageCount: 1,
+      invalidMessageCount: 0,
+    });
+    expect(messages).toEqual(new Set(['wamid.synthetic-interactive']));
+  });
+
+  it('acknowledges status-only notifications without storing them as messages', async () => {
+    const { env, messages } = makeEnv();
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'synthetic-business-account',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                statuses: [
+                  {
+                    id: 'wamid.synthetic-outgoing',
+                    status: 'delivered',
+                    timestamp: '1794500000',
+                    recipient_id: '15551111111',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const response = await worker.fetch(signedPost(body), env);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: 'accepted',
+      messageCount: 0,
+      textMessageCount: 0,
+      statusCount: 1,
+      unsupportedMessageCount: 0,
+      invalidMessageCount: 0,
+    });
+    expect(messages.size).toBe(0);
+  });
+
+  it('prunes deduplication IDs older than eight days and keeps newer IDs', async () => {
+    const { env, messages, receivedAt } = makeEnv();
+    const now = Date.now();
+    messages.add('old-id');
+    messages.add('recent-id');
+    receivedAt.set(
+      'old-id',
+      new Date(now - 8 * 24 * 60 * 60 * 1000 - 1).toISOString(),
+    );
+    receivedAt.set('recent-id', new Date(now).toISOString());
+
+    await worker.scheduled({ cron: '17 3 * * *' }, env);
+    expect(messages).toEqual(new Set(['recent-id']));
   });
 
   it('rejects malformed JSON after validating its signature', async () => {

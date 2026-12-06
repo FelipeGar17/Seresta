@@ -3,11 +3,12 @@ import { parseBusinessConfig } from '../../../src/config/load-config.js';
 import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
 import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 // Jueves; «mañana» = viernes 2026-10-16 (08:00–18:00).
 const now = new Date('2026-10-15T15:00:00.000Z');
 
-const config = parseBusinessConfig({
+const config = withDefaultBarber(parseBusinessConfig({
   businessId: 'business-1',
   nombre: 'Barbería Central',
   zonaHoraria: 'America/Bogota',
@@ -24,7 +25,7 @@ const config = parseBusinessConfig({
     },
   ],
   horariosAtencion: { friday: [{ abreA: '08:00', cierraA: '18:00' }] },
-});
+}));
 
 const setup = (clock: () => Date = () => now) => {
   const store = new MemoryConversationStore();
@@ -70,7 +71,7 @@ describe('ciclo de vida — confirmación de una cita', () => {
     expect(firstConfirmation.reply).toContain('Verifica por última vez');
     expect(firstConfirmation.reply).toMatch(/no se podrá modificar/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
 
     const secondConfirmation = await say('sí, confirmar');
@@ -83,7 +84,7 @@ describe('ciclo de vida — confirmación de una cita', () => {
     expect(secondConfirmation.reply).toMatch(/quedó confirmada/i);
     expect(secondConfirmation.reply).toMatch(/solo puedes cancelarla/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({
       status: 'confirmed',
       customerPhone: '+573001112233',
@@ -108,7 +109,7 @@ describe('ciclo de vida — confirmación de una cita', () => {
     expect(lateAcknowledgment.conversation.id).toBe('conversation-2');
     expect(lateAcknowledgment.conversation.state).toBe('idle');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 
@@ -123,7 +124,7 @@ describe('ciclo de vida — confirmación de una cita', () => {
     expect(changed.conversation.data.requestedTime).toBe('16:00');
     expect(changed.reply).toContain('Resumen de tu cita');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
 
     expect((await say('sí, confirmar')).conversation.state).toBe(
@@ -132,7 +133,7 @@ describe('ciclo de vida — confirmación de una cita', () => {
     const confirmed = await say('sí, confirmar');
     expect(confirmed.conversation.state).toBe('awaiting-acknowledgment');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({
       status: 'confirmed',
       startsAt: new Date('2026-10-16T21:00:00.000Z'),
@@ -150,13 +151,13 @@ describe('ciclo de vida — confirmación de una cita', () => {
     expect(unclear.reply).toMatch(/todavía no está confirmada/i);
     expect(unclear.reply).toMatch(/verifica por última vez/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
 
     const confirmed = await say('confirmo, gracias');
     expect(confirmed.conversation.state).toBe('awaiting-acknowledgment');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 
@@ -205,7 +206,7 @@ describe('ciclo de vida — cancelar una cita confirmada', () => {
     expect(result.reply).toMatch(/confirmas que deseas cancelar/i);
     expect(result.reply).toContain('Corte de cabello');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 
@@ -217,7 +218,7 @@ describe('ciclo de vida — cancelar una cita confirmada', () => {
       await say('quiero cancelar mi cita');
 
       const result = await say(confirmation);
-      const stored = await reservations.getById('reservation:conversation-1');
+      const stored = await reservations.getById('reservation:conversation-1:barber-default');
 
       expect(result.reply).toMatch(/fue cancelada/i);
       expect(result.conversation.state).toBe('cancelled');
@@ -244,7 +245,7 @@ describe('ciclo de vida — cancelar una cita confirmada', () => {
       expect(result.reply).toMatch(/sigue vigente/i);
       expect(result.conversation.state).toBe('completed');
       await expect(
-        reservations.getById('reservation:conversation-1'),
+        reservations.getById('reservation:conversation-1:barber-default'),
       ).resolves.toMatchObject({ status: 'confirmed' });
     },
   );
@@ -259,7 +260,7 @@ describe('ciclo de vida — cancelar una cita confirmada', () => {
     expect(result.conversation.state).toBe('awaiting-cancellation');
     expect(result.reply).toMatch(/confirmas que deseas cancelar/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 
@@ -294,10 +295,10 @@ describe('ciclo de vida — cancelar una cita confirmada', () => {
     await say('sí, cancelar');
 
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
     await expect(
-      reservations.getById('reservation:conversation-2'),
+      reservations.getById('reservation:conversation-2:barber-default'),
     ).resolves.toMatchObject({ status: 'cancelled' });
   });
 

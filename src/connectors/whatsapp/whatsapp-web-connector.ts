@@ -47,11 +47,15 @@ export const getWhatsAppMessageId = (
 
 export interface WhatsAppWebConnectorOptions {
   headless?: boolean;
+  authDataPath?: string;
+  clientId?: string;
   // Intentos de reconexión tras una caída ya estando listos. Con 0 no se
   // reintenta y se informa el fallo de inmediato.
   reconnectAttempts?: number;
   // Espera del primer reintento; se duplica en cada intento posterior.
   reconnectBaseDelayMs?: number;
+  onQr?: (qr: string) => void;
+  onDisconnected?: (reason: string) => void;
   // Se invoca cuando se agotan los reintentos y hace falta intervención.
   onFatalError?: (error: Error) => void;
 }
@@ -60,6 +64,8 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
   private readonly client: InstanceType<typeof Client>;
   private readonly reconnectAttempts: number;
   private readonly reconnectBaseDelayMs: number;
+  private readonly onQr?: (qr: string) => void;
+  private readonly onDisconnected?: (reason: string) => void;
   private readonly onFatalError?: (error: Error) => void;
   private readyAt?: Date;
   private intakeQueue: Promise<void> = Promise.resolve();
@@ -70,10 +76,19 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
   constructor(options: WhatsAppWebConnectorOptions = {}) {
     this.client = new Client({
       authStrategy: new LocalAuth({
-        clientId: 'sistema-citas',
-        dataPath: '.wwebjs_auth',
+        clientId: options.clientId ?? 'sistema-citas',
+        dataPath: options.authDataPath ?? '.wwebjs_auth',
       }),
-      puppeteer: { headless: options.headless ?? false },
+      puppeteer: {
+        headless: options.headless ?? false,
+        args: [
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-session-crashed-bubble',
+          '--disable-features=InfiniteSessionRestore,TranslateUI',
+          '--noerrdialogs',
+        ],
+      },
     });
     this.reconnectAttempts = options.reconnectAttempts ?? 5;
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 5_000;
@@ -89,6 +104,8 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
     ) {
       throw new Error('reconnectBaseDelayMs debe ser un número mayor que cero');
     }
+    this.onQr = options.onQr;
+    this.onDisconnected = options.onDisconnected;
     this.onFatalError = options.onFatalError;
   }
 
@@ -156,8 +173,12 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
     };
 
     this.client.on('qr', (qr: string) => {
-      console.log('Escanea este código QR con WhatsApp:');
-      qrcode.generate(qr, { small: true });
+      if (this.onQr) {
+        this.onQr(qr);
+      } else {
+        console.log('Escanea este código QR con WhatsApp:');
+        qrcode.generate(qr, { small: true });
+      }
     });
 
     this.client.on('authenticated', () => {
@@ -284,6 +305,7 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
     });
 
     this.client.on('disconnected', (reason: string) => {
+      this.onDisconnected?.(reason);
       console.error(`WhatsApp se desconectó: ${reason}`);
       if (!hasBeenReady) {
         failBeforeReady(
@@ -308,7 +330,57 @@ export class WhatsAppWebConnector implements WhatsAppConnector {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
     }
-    await this.client.destroy();
+
+    // Intenta destruir el cliente y, en cualquier caso, cerrar páginas/navegador
+    // de Puppeteer como mejor esfuerzo para evitar ventanas o pestañas de
+    // WhatsApp/Chromium abiertas al detener o cerrar la app. No toca la sesión
+    // persistida (LocalAuth/perfil).
+    try {
+      await this.client.destroy();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(`No se pudo destruir el cliente de WhatsApp limpiamente: ${detail}`);
+    }
+
+    try {
+      const browser = (
+        this.client as unknown as {
+          pupBrowser?: {
+            close(): Promise<void>;
+            pages(): Promise<Array<{ close(): Promise<void>; isClosed?: () => boolean }>>;
+            isConnected?: () => boolean;
+          };
+        }
+      ).pupBrowser;
+
+      if (browser && (browser.isConnected?.() ?? true)) {
+        try {
+          const pages = await browser.pages();
+          await Promise.allSettled(
+            pages.map(async (page) => {
+              try {
+                if (!page.isClosed?.()) {
+                  await page.close();
+                }
+              } catch {
+                // Ignorar: la página puede estar cerrándose.
+              }
+            }),
+          );
+        } catch {
+          // Ignorar: el navegador puede estar cerrándose.
+        }
+
+        try {
+          await browser.close();
+        } catch {
+          // Ignorar: el navegador puede haberse cerrado con destroy().
+        }
+      }
+    } catch {
+      // Mejor esfuerzo: no bloquear el cierre del runtime.
+    }
+
     await this.intakeQueue;
     await this.readinessTask;
   }

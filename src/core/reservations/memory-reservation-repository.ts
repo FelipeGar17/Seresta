@@ -1,6 +1,7 @@
 import type { Identifier, Reservation } from '../types.js';
 import {
   isSamePendingReservation,
+  reservationsShareSchedule,
   type ReservationRepository,
 } from './reservation-repository.js';
 
@@ -28,6 +29,7 @@ export class MemoryReservationRepository implements ReservationRepository {
     const overlaps = [...this.reservations.values()].some(
       (candidate) =>
         candidate.businessId === reservation.businessId &&
+        reservationsShareSchedule(candidate, reservation) &&
         (candidate.status === 'pending' || candidate.status === 'confirmed') &&
         candidate.startsAt < reservation.endsAt &&
         candidate.endsAt > reservation.startsAt,

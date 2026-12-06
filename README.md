@@ -10,10 +10,67 @@ consulta disponibilidad y sincroniza reservas con Google Calendar.
   persistencia SQLite. Debe conservar su comportamiento.
 - **Seresta Intermediario (en planificación):** un número central de WhatsApp Business para atender clientes de distintos locales, con resolución de negocio y calendarios por trabajador. El plan de fases y decisiones está en
   [PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md](./PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md).
-  Meta proporcionó recursos de prueba; el adaptador de Business API/webhook y
-  el portal alojado aún no están implementados en este repositorio.
+  Meta aprobó la verificación del negocio y el número dedicado ya fue vinculado;
+  el callback de staging quedó configurado y Meta confirmó la suscripción al
+  webhook `messages`. El Worker valida la firma, reconoce texto entrante en
+  memoria y deduplica IDs, pero no almacena cuerpos/contactos ni reenvía eventos
+  al motor desde el runtime desplegado. Hay pruebas sintéticas del contrato del
+  coordinador y un prototipo local aislado del resolver por código, nombre,
+  ciudad y último local recordado. El repositorio D1 y su migración de memoria
+  se probaron solo en D1 local; no están conectados al Worker, y la base remota
+  conserva únicamente la tabla de deduplicación. Un procesador aislado con
+  fixtures ya recorre resolver → coordinador → calendario en memoria, pero el
+  Worker no lo invoca y no hay un procesador desplegado. La prueba exitosa de
+  Meta fue un evento sintético de estado `delivered`, no una conversación real.
+  mTLS permanece desactivado. El método de pago fue añadido, pero Meta aún pide
+  la plantilla `hello_world` para su prueba de envío; no se ha enviado ningún
+  mensaje real. El adaptador completo de Business API y el portal alojado aún
+  no están implementados.
+  Antes de continuar la integración, se revisará el plan de experiencia por
+  WhatsApp (incluidos MCP, Flows y mensajes interactivos) sin confundir el MVP
+  intermediario con el producto futuro de números propios.
 - **Seresta con el número de cada negocio:** posibilidad futura, fuera del
   alcance actual.
+
+La guía de trabajo para Meta y WhatsApp Flows está en
+[.github/skills/meta-whatsapp-business/SKILL.md](./.github/skills/meta-whatsapp-business/SKILL.md).
+
+### Estado de la prueba de webhook de staging
+
+- Worker: `https://seresta-webhook-staging.iqdevtech.workers.dev`.
+- D1 remota dedicada: migración inicial aplicada con la tabla vacía
+  `webhook_messages`; no se importaron datos locales ni mensajes de prueba.
+- Meta verificó y suscribió el callback al campo `messages`.
+- El 17/nov Meta confirmó una prueba sintética del campo; el ejemplo era un
+  estado `delivered`. El Worker solo cuenta estados, no los almacena ni los
+  reconcilia con mensajes enviados.
+- El parser de staging reconoce mensajes de texto y `from_user_id` en memoria.
+  D1 sigue guardando exclusivamente el ID de mensaje entrante y su fecha; el
+  texto y el identificador de contacto no se persisten ni llegan al núcleo.
+- Una fixture sintética pasa por el adaptador y se transforma al contrato
+  `IncomingConversationMessage`; el test la entrega a `ConversationCoordinator`
+  con un negocio validado y `MemoryConversationStore`. Esto valida el límite
+  compartido, no el runtime desplegado ni el enrutamiento multi-local.
+- `business-resolver.ts` tiene pruebas sintéticas para código público, búsqueda
+  exacta por nombre, ambigüedad por ciudad, conflicto de selección y sugerencia
+  del último local por 30 días. El adaptador quita el código de enrutamiento
+  antes de pasar el texto al coordinador.
+- `last-business-store.ts` guarda solo una clave seudonimizada HMAC, `businessId`
+  y fechas. La migración `0002_last_business_memory.sql` se aplicó y verificó
+  únicamente en D1 local; la tabla está vacía. No se aplicó a la D1 remota ni
+  está conectada al Worker. No hay remitentes reales persistidos.
+- `intermediary-processor.ts` tiene pruebas sintéticas para que un código de
+  local llegue al coordinador compartido, confirme una reserva con el calendario
+  en memoria y actualice el recuerdo solo tras la confirmación. Las selecciones
+  pendientes regresan como resultados estructurados; aún no hay mensajes de
+  selección ni entrega saliente de WhatsApp.
+- mTLS está desactivado; la autenticación del POST usa
+  `X-Hub-Signature-256` y el App Secret almacenado como secreto del Worker.
+- No se debe probar con clientes reales. El método de pago ya fue añadido, pero
+  la plantilla `hello_world` está pendiente y ningún mensaje se ha enviado.
+- La URL usa un subdominio `workers.dev` heredado de la cuenta Cloudflare; esto
+  no representa la marca actual **iQFeeDex** ni requiere mover el webhook dentro
+  del Worker del sitio.
 
 No usar `package.json`, una variable global ni el `businessId` para escoger
 silenciosamente entre productos. Local e Intermediario necesitan composiciones
@@ -182,6 +239,19 @@ La consola del coordinador usa adaptadores en memoria: **no** consulta el
 Google Calendar real y no representa una verificación de disponibilidad de
 producción.
 
+### Escritorio (Electron, en desarrollo)
+
+```powershell
+npm run build:desktop
+npm run desktop:dev
+```
+
+`desktop:dev` compila, copia assets y abre la app con `SERESTA_DESKTOP_SIMULATE=1`
+(runtime simulado, sin WhatsApp/Calendar reales) para probar la UI y el control
+de inicio/detención. `desktop:dev:real` usa el runtime real (requiere
+configuración/tokens/sesión válidos y **autorización explícita**; no usar en
+validación automática). Documentación: `docs/local-desktop/`.
+
 ## Runtime local y operaciones reales
 
 1. Configura el negocio en `negocio.json` (o indica otro archivo mediante
@@ -214,3 +284,7 @@ La prueba técnica aislada de Cloudflare de la Fase 1 está documentada en
 [spikes/cloudflare-viability/README.md](./spikes/cloudflare-viability/README.md).
 Este README describe cómo orientarse en el código existente; el plan describe
 el producto alojado que todavía se debe construir.
+
+La guía técnica del [núcleo conversacional](./docs/nucleo-conversacional/guia-tecnica.md)
+resume sus flujos, contratos, responsabilidades por archivo e invariantes para
+orientar cambios sin duplicar lógica.

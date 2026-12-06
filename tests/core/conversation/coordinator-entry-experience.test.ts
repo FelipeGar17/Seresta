@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseBusinessConfig } from '../../../src/config/load-config.js';
 import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');
 
 const setup = (durationMinutes = 45) => {
-  const business = parseBusinessConfig({
+  const business = withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería Central',
     zonaHoraria: 'America/Bogota',
@@ -28,7 +29,7 @@ const setup = (durationMinutes = 45) => {
       ],
     },
     politicaReservas: { intervaloAgendaMinutos: 30 },
-  });
+  }));
   let id = 0;
   const coordinator = new ConversationCoordinator(
     new MemoryConversationStore(),
@@ -181,7 +182,9 @@ describe('coordinador — orientación inicial', () => {
     const result = await say('blorf');
 
     expect(result.conversation.state).toBe('collecting-service');
-    expect(result.conversation.data).toEqual({});
+    expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
+    });
     expect(result.nextField).toBe('serviceId');
     expect(result.reply).toMatch(/no logré reconocer ese dato/i);
     expect(result.reply).toMatch(/escribir el nombre del servicio/i);

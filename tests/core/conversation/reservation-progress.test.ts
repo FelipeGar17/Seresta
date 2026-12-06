@@ -14,6 +14,7 @@ const otherStartsAt = new Date('2026-10-24T16:00:00.000Z');
 const endsAt = new Date('2026-10-23T15:45:00.000Z');
 
 const completeData: ReservationData = {
+  barberId: 'barber-1',
   serviceId: 'service-1',
   requestedDate,
   requestedTime: '15:00',
@@ -25,28 +26,32 @@ const completeData: ReservationData = {
 describe('reservation progress', () => {
   it('reports all required fields when the reservation is empty', () => {
     expect(getPendingReservationFields({})).toEqual([
+      'barberId',
       'serviceId',
       'requestedDate',
       'requestedTime',
       'customerName',
     ]);
-    expect(getNextReservationField({})).toBe('serviceId');
+    expect(getNextReservationField({})).toBe('barberId');
   });
 
   it('reports only the missing required fields in collection order', () => {
     expect(
       getPendingReservationFields({
+        barberId: 'barber-1',
         serviceId: 'service-1',
       }),
     ).toEqual(['requestedDate', 'requestedTime', 'customerName']);
     expect(
       getNextReservationField({
+        barberId: 'barber-1',
         serviceId: 'service-1',
       }),
     ).toBe('requestedDate');
 
     expect(
       getPendingReservationFields({
+        barberId: 'barber-1',
         serviceId: 'service-1',
         requestedDate,
         customerName: 'Ana',
@@ -54,6 +59,7 @@ describe('reservation progress', () => {
     ).toEqual(['requestedTime']);
     expect(
       getNextReservationField({
+        barberId: 'barber-1',
         serviceId: 'service-1',
         requestedDate,
         customerName: 'Ana',
@@ -63,6 +69,7 @@ describe('reservation progress', () => {
 
   it('asks for the date when the time is already known', () => {
     const data: ReservationData = {
+      barberId: 'barber-1',
       serviceId: 'service-1',
       requestedTime: '15:00',
     };
@@ -77,6 +84,7 @@ describe('reservation progress', () => {
   it('does not treat startsAt as a substitute for date and time', () => {
     expect(
       getPendingReservationFields({
+        barberId: 'barber-1',
         serviceId: 'service-1',
         startsAt,
         customerName: 'Ana',
@@ -86,6 +94,7 @@ describe('reservation progress', () => {
 
   it('does not require the derived startsAt to consider the reservation ready', () => {
     const withoutDerivedInstants = {
+      barberId: 'barber-1',
       serviceId: 'service-1',
       requestedDate,
       requestedTime: '15:00',
@@ -102,6 +111,7 @@ describe('reservation progress', () => {
   it('does not consider partial date or time ready for confirmation', () => {
     expect(
       getPendingReservationFields({
+        barberId: 'barber-1',
         serviceId: 'service-1',
         customerName: 'Ana',
         requestedDate,
@@ -109,6 +119,7 @@ describe('reservation progress', () => {
     ).toEqual(['requestedTime']);
     expect(
       isReservationReadyForConfirmation({
+        barberId: 'barber-1',
         serviceId: 'service-1',
         customerName: 'Ana',
         requestedTime: '15:00',
@@ -182,6 +193,7 @@ describe('mergeReservationData', () => {
     );
 
     expect(merged).toEqual({
+      barberId: 'barber-1',
       serviceId: 'service-1',
       customerName: 'Ana',
       requestedDate: otherRequestedDate,
@@ -198,6 +210,7 @@ describe('mergeReservationData', () => {
     );
 
     expect(merged).toEqual({
+      barberId: 'barber-1',
       serviceId: 'service-1',
       customerName: 'Ana',
       requestedDate,

@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import worker, {
+  type Env,
+} from '../../spikes/cloudflare-viability/src/google-oauth-probe.js';
+
+const makeEnv = (
+  overrides: Partial<Env> = {},
+): Env => ({
+  DB: {
+    prepare() {
+      throw new Error('D1 should not be accessed in this test.');
+    },
+  },
+  GOOGLE_OAUTH_CLIENT_ID: '',
+  GOOGLE_OAUTH_CLIENT_SECRET: '',
+  ...overrides,
+});
+
+describe('Google OAuth viability probe', () => {
+  it('does not start an authorization flow without local credentials', async () => {
+    const response = await worker.fetch(
+      new Request('http://localhost:8787/oauth/start'),
+      makeEnv(),
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error: 'Local Google OAuth client credentials are not configured.',
+    });
+  });
+
+  it('rejects callback state that is missing before accessing D1', async () => {
+    const response = await worker.fetch(
+      new Request('http://localhost:8787/oauth/callback?code=synthetic-code'),
+      makeEnv(),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: 'OAuth state is missing, expired, or has already been used.',
+    });
+  });
+
+  it('rejects non-GET methods', async () => {
+    const response = await worker.fetch(
+      new Request('http://localhost:8787/oauth/start', { method: 'POST' }),
+      makeEnv(),
+    );
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET');
+  });
+});

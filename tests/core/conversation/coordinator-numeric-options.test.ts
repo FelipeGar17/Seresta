@@ -6,12 +6,13 @@ import { MemoryConversationStore } from '../../../src/core/conversation/memory-s
 import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
 import type { ReservationCalendar } from '../../../src/core/reservations/reservation-calendar.js';
 import { formatBusinessTime24 } from '../../../src/core/time/business-time.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 // Jueves 15 de octubre de 2026, 10:00 en America/Bogota.
 const now = new Date('2026-10-15T15:00:00.000Z');
 
 const business = (): ConfiguracionNegocio =>
-  parseBusinessConfig({
+  withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería',
     zonaHoraria: 'America/Bogota',
@@ -38,7 +39,7 @@ const business = (): ConfiguracionNegocio =>
     horariosAtencion: {
       friday: [{ abreA: '08:00', cierraA: '18:00' }],
     },
-  });
+  }));
 
 const emptyCalendar = (): ReservationCalendar => ({
   async listBusyAppointments() {

@@ -10,11 +10,12 @@ import { MemoryConversationStore } from '../../../src/core/conversation/memory-s
 import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
 import type { ReservationCalendar } from '../../../src/core/reservations/reservation-calendar.js';
 import { getPendingReservationFields } from '../../../src/core/conversation/reservation-progress.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');
 
 const business = (): ConfiguracionNegocio =>
-  parseBusinessConfig({
+  withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería',
     zonaHoraria: 'America/Bogota',
@@ -36,10 +37,10 @@ const business = (): ConfiguracionNegocio =>
       friday: [{ abreA: '08:00', cierraA: '18:00' }],
       saturday: [{ abreA: '08:00', cierraA: '18:00' }],
     },
-  });
+  }));
 
 const businessWithTwoServices = (): ConfiguracionNegocio =>
-  parseBusinessConfig({
+  withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería',
     zonaHoraria: 'America/Bogota',
@@ -69,13 +70,13 @@ const businessWithTwoServices = (): ConfiguracionNegocio =>
       friday: [{ abreA: '08:00', cierraA: '18:00' }],
       saturday: [{ abreA: '08:00', cierraA: '18:00' }],
     },
-  });
+  }));
 
 const businessWithDuration = (
   duracionMinutos: number,
   intervaloMinutos = 30,
 ): ConfiguracionNegocio =>
-  parseBusinessConfig({
+  withDefaultBarber(parseBusinessConfig({
     businessId: 'business-1',
     nombre: 'Barbería',
     zonaHoraria: 'America/Bogota',
@@ -97,7 +98,7 @@ const businessWithDuration = (
     politicaReservas: {
       intervaloAgendaMinutos: intervaloMinutos,
     },
-  });
+  }));
 
 const setup = (
   config: ConfiguracionNegocio = business(),
@@ -398,7 +399,7 @@ describe('ConversationCoordinator', () => {
     expect(finalAttempt.reply).toMatch(/ocupad|disponible/i);
     expect(createdEvents).toBe(0);
     await expect(
-      reservations.getById('reservation:calendar-conversation'),
+      reservations.getById('reservation:calendar-conversation:barber-default'),
     ).resolves.toBeNull();
   });
 
@@ -428,6 +429,7 @@ describe('ConversationCoordinator', () => {
       contactId: 'contact-1',
       whatsappId: 'whatsapp-contact-1',
       customerName: 'Ana Pérez',
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       startsAt: new Date('2026-10-16T20:00:00.000Z'),
       endsAt: new Date('2026-10-16T20:30:00.000Z'),
@@ -506,7 +508,7 @@ describe('ConversationCoordinator', () => {
       coordinator.handleMessage(input('sí', 'final-confirmation')),
     ).rejects.toThrow(/temporalmente no disponible/i);
     await expect(
-      reservations.getById('reservation:calendar-retry'),
+      reservations.getById('reservation:calendar-retry:barber-default'),
     ).resolves.toMatchObject({ status: 'pending' });
 
     const retried = await coordinator.handleMessage(
@@ -521,7 +523,7 @@ describe('ConversationCoordinator', () => {
     expect(duplicate.reply).toBe(retried.reply);
     expect(attempts).toBe(2);
     await expect(
-      reservations.getById('reservation:calendar-retry'),
+      reservations.getById('reservation:calendar-retry:barber-default'),
     ).resolves.toMatchObject({
       status: 'confirmed',
       googleCalendarEventId: 'event-1',
@@ -584,6 +586,7 @@ describe('ConversationCoordinator', () => {
     expect(name.conversation.state).toBe('awaiting-confirmation');
     expect(name.nextField).toBeNull();
     expect(name.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -673,6 +676,7 @@ describe('ConversationCoordinator', () => {
       const result = await coordinator.handleMessage(input(message));
 
       expect(result.conversation.data).toEqual({
+        barberId: 'barber-default',
         serviceId: 'cut-1',
         requestedDate: new Date('2026-10-16T00:00:00.000Z'),
         requestedTime: '15:00',
@@ -729,6 +733,7 @@ describe('ConversationCoordinator', () => {
       const result = await coordinator.handleMessage(input(message));
 
       expect(result.conversation.data).toEqual({
+        barberId: 'barber-default',
         customerName: 'Sara',
         requestedDate: new Date('2026-10-16T00:00:00.000Z'),
         requestedTime: '15:00',
@@ -790,6 +795,7 @@ describe('ConversationCoordinator', () => {
     );
 
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
     });
@@ -854,6 +860,7 @@ describe('ConversationCoordinator', () => {
       const expectedStart = new Date(startsAt);
 
       expect(result.conversation.data).toEqual({
+        barberId: 'barber-default',
         serviceId: 'cut-1',
         requestedDate: new Date(requestedDate),
         requestedTime,
@@ -888,6 +895,7 @@ describe('ConversationCoordinator', () => {
     expect(dateChange.conversation.state).toBe('collecting-date');
     expect(dateChange.nextField).toBe('requestedDate');
     expect(dateChange.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
       customerName: 'Ana Pérez',
@@ -910,6 +918,7 @@ describe('ConversationCoordinator', () => {
     expect(request.conversation.state).toBe('collecting-customer-data');
     expect(request.nextField).toBe('customerName');
     expect(request.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -921,6 +930,7 @@ describe('ConversationCoordinator', () => {
     const updated = await coordinator.handleMessage(input(message));
 
     expect(updated.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -1007,6 +1017,7 @@ describe('ConversationCoordinator', () => {
     expect(result.conversation.state).toBe('awaiting-confirmation');
     expect(result.nextField).toBeNull();
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-15T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -1031,6 +1042,7 @@ describe('ConversationCoordinator', () => {
     expect(request.conversation.state).toBe('collecting-date');
     expect(request.nextField).toBe('requestedDate');
     expect(request.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
       customerName: 'Ana Pérez',
@@ -1041,6 +1053,7 @@ describe('ConversationCoordinator', () => {
     expect(updated.conversation.state).toBe('awaiting-confirmation');
     expect(updated.nextField).toBeNull();
     expect(updated.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-15T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -1063,6 +1076,7 @@ describe('ConversationCoordinator', () => {
     );
 
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-beard',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       requestedTime: '15:00',
@@ -1121,6 +1135,7 @@ describe('ConversationCoordinator', () => {
     expect(misaligned.reply).toMatch(/30 minutos/i);
     expect(misaligned.reply).not.toMatch(/disponible|alternativa/i);
     expect(misaligned.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'service-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       customerName: 'Ana Pérez',
@@ -1164,6 +1179,7 @@ describe('ConversationCoordinator', () => {
     expect(rejected.nextField).toBe('requestedTime');
     expect(rejected.reply).toMatch(/no cabe en el horario de atención/i);
     expect(rejected.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
       customerName: 'Ana Pérez',
@@ -1185,6 +1201,7 @@ describe('ConversationCoordinator', () => {
         [],
       );
       expect(corrected.conversation.data).toEqual({
+        barberId: 'barber-default',
         serviceId: 'cut-1',
         requestedDate: new Date('2026-10-16T00:00:00.000Z'),
         requestedTime: '15:00',
@@ -1208,6 +1225,7 @@ describe('ConversationCoordinator', () => {
     expect(misaligned.nextField).toBe('requestedTime');
     expect(misaligned.reply).toMatch(/60 minutos/i);
     expect(misaligned.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'service-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
     });
@@ -1240,6 +1258,7 @@ describe('ConversationCoordinator', () => {
     expect(result.reply).toMatch(/no cabe en el horario/i);
     expect(result.reply).toMatch(/75 minutos/i);
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'service-1',
       requestedDate: new Date('2026-10-16T00:00:00.000Z'),
     });
@@ -1256,6 +1275,7 @@ describe('ConversationCoordinator', () => {
     expect(result.nextField).toBe('requestedDate');
     expect(result.reply).toMatch(/próximos 6 días/i);
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
     });
@@ -1278,6 +1298,7 @@ describe('ConversationCoordinator', () => {
     expect(closed.nextField).toBe('requestedDate');
     expect(closed.reply).toMatch(/no atiende ese día/i);
     expect(closed.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
       customerName: 'Ana Pérez',
@@ -1326,7 +1347,7 @@ describe('ConversationCoordinator', () => {
     const result = await coordinator.handleMessage(input('no entiendo'));
 
     expect(result.conversation.state).toBe('collecting-date');
-    expect(result.conversation.data).toEqual({ serviceId: 'cut-1' });
+    expect(result.conversation.data).toEqual({ barberId: 'barber-default', serviceId: 'cut-1' });
     expect(result.nextField).toBe('requestedDate');
     expect(result.reply).toMatch(/fecha/i);
   });
@@ -1338,7 +1359,7 @@ describe('ConversationCoordinator', () => {
     const result = await coordinator.handleMessage(input('gracias'));
 
     expect(result.conversation.state).toBe('collecting-date');
-    expect(result.conversation.data).toEqual({ serviceId: 'cut-1' });
+    expect(result.conversation.data).toEqual({ barberId: 'barber-default', serviceId: 'cut-1' });
     expect(result.nextField).toBe('requestedDate');
     expect(result.reply).toMatch(/no logré reconocer ese dato/i);
     expect(result.reply).toMatch(/conservo estos datos válidos/i);
@@ -1355,7 +1376,7 @@ describe('ConversationCoordinator', () => {
     );
 
     expect(result.conversation.state).toBe('collecting-date');
-    expect(result.conversation.data).toEqual({ serviceId: 'cut-1' });
+    expect(result.conversation.data).toEqual({ barberId: 'barber-default', serviceId: 'cut-1' });
     expect(result.nextField).toBe('requestedDate');
     expect(result.reply).toMatch(/fecha/i);
   });
@@ -1476,6 +1497,7 @@ describe('ConversationCoordinator', () => {
     expect(result.reply).toMatch(/no atiende ese día/i);
     expect(result.reply).not.toMatch(/confirmación fue registrada/i);
     expect(result.conversation.data).toEqual({
+      barberId: 'barber-default',
       serviceId: 'cut-1',
       requestedTime: '15:00',
       customerName: 'Ana Pérez',
@@ -1500,7 +1522,7 @@ describe('ConversationCoordinator', () => {
     );
     expect(firstConfirmation.reply).toMatch(/no se podrá modificar/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
 
     const confirmation = await coordinator.handleMessage(
@@ -1515,7 +1537,7 @@ describe('ConversationCoordinator', () => {
     expect(confirmation.conversation.messages).toHaveLength(8);
     expect(confirmation.nextField).toBeNull();
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({
       businessId: 'business-1',
       contactId: 'contact-1',
@@ -1561,7 +1583,7 @@ describe('ConversationCoordinator', () => {
       complete.conversation.data,
     );
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
 
     const finalConfirmation = await coordinator.handleMessage(
@@ -1573,7 +1595,7 @@ describe('ConversationCoordinator', () => {
     await coordinator.handleMessage(input('gracias'));
     expect(finalConfirmation.reply).toContain('Tu cita quedó confirmada');
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 });

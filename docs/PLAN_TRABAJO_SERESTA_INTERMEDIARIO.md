@@ -39,9 +39,22 @@ negocio por accidente.
 
 ### Registro y local
 
-- El propietario se registra inicialmente en el sitio web.
+- El propietario se registra inicialmente en el sitio web de Seresta (no en
+  Meta) e ingresa el número de WhatsApp al que quiere vincular su cuenta.
 - El propietario configura el local, sus trabajadores, catálogo, horarios y
   políticas; además autoriza su cuenta de Google.
+- Tras completar el formulario, el portal registra la solicitud y ofrece abrir
+  el chat del número central con un mensaje prellenado para verificar el alta.
+  Abrir el enlace no envía el mensaje: el propietario debe revisarlo y enviarlo.
+- Seresta vincula el chat solo si encuentra un alta pendiente válida y el
+  remitente coincide con el número declarado. El texto prellenado y el ID del
+  local no prueban identidad por sí solos; usar un código de activación
+  aleatorio, de un solo uso y con vencimiento, validado en el servidor.
+- Después de verificar el alta y confirmar que Calendar quedó configurado,
+  Seresta envía al propietario el enlace para compartir con clientes,
+  instrucciones de uso y comandos disponibles. Los enlaces a calendarios deben
+  requerir la cuenta/permisos autorizados; no hacerlos públicos. Preferir que
+  el portal autenticado muestre los enlaces privados de Calendar.
 - Se lanza primero en Colombia.
 - Seresta crea un calendario de Google por trabajador dentro de la cuenta
   autorizada por el propietario. No se conectará una cuenta Google por
@@ -59,18 +72,25 @@ negocio por accidente.
 ### Enlaces y selección del local
 
 - Cada local recibe un enlace de WhatsApp al número central de Seresta con un
-  mensaje prellenado que identifica el local.
+  mensaje prellenado que identifica el local mediante un código público de
+  enrutamiento, separado del `businessId` interno. Si el cliente modifica o
+  elimina el código, podrá buscar el local por nombre.
 - Un cliente que no use el enlace puede buscar por el nombre del local. Si hay
   más de una coincidencia, se le pide la ciudad y confirma el resultado antes
   de asociar el flujo con ese local.
-- Después de una reserva confirmada, Seresta recuerda solo el último local
-  asociado a ese número. Si el cliente vuelve, se le pregunta si quiere usar el
-  mismo local; si no, puede buscar otro.
-- Si el cliente aún no ha confirmado una reserva, no se conserva una asociación
-  permanente cliente-local. Si abandona el flujo, el botón de reanudación
-  identifica el local de ese flujo.
-- Si el cliente confirma una reserva en otro local, ese local reemplaza al
-  último recordado.
+- Después de crear correctamente una cita confirmada en Calendar, Seresta
+  recuerda ese local como el último local del cliente durante 30 días. Esto
+  representa una cita confirmada, no una verificación de asistencia.
+- Un código de enlace o un local identificado explícitamente en el mensaje
+  prevalece sobre el recuerdo. Si el código y el nombre apuntan a locales
+  distintos, Seresta pide aclaración; si no hay selección explícita, propone el
+  último local vigente y espera confirmación.
+- Si el cliente vuelve mientras ese recuerdo siga vigente y no identifica otro
+  local, Seresta le pregunta si desea usar el mismo; nunca lo selecciona sin
+  confirmación. Si confirma una cita en otro local, este reemplaza al recordado.
+- No se reanuda el estado de una conversación vencida. El control de la
+  despedida inicia un flujo nuevo e identifica el local, sin recuperar el
+  borrador anterior.
 
 ### Citas y conversación
 
@@ -91,10 +111,22 @@ negocio por accidente.
   libera el borrador, cierra el flujo y envía una despedida.
 - La despedida incluye un control para volver a iniciar con el mismo local.
   La selección debe llevar el identificador de enrutamiento del local de ese
-  flujo, sin requerir que el cliente copie el ID.
-- Se usarán controles interactivos donde sean accesibles y adecuados, con
-  alternativas de texto. El nombre, una hora específica y el teléfono si no se
-  obtiene del mensaje pueden requerir respuesta escrita.
+  flujo, sin requerir que el cliente copie el ID; el nuevo contacto no restaura
+  el estado conversacional que ya venció.
+- Preferir que el cliente inicie el contacto desde el enlace del local y
+  escriba primero al número central. Diseñar el recorrido para aprovechar esa
+  interacción iniciada por el usuario; evitar abrir conversaciones proactivas
+  si no son necesarias y respetar consentimiento, ventanas y plantillas.
+- Priorizar botones/listas interactivos para guiar selecciones sencillas y
+  evaluar Flows cuando mejoren la accesibilidad o reduzcan errores. Mantener
+  una alternativa completa por texto. El nombre, una hora específica y el
+  teléfono si no se obtiene del mensaje pueden requerir respuesta escrita.
+- Propuesta inicial de UX: menú corto con botones/lista para Agendar, Consultar
+  y Cancelar; al elegir Agendar, ofrecer en un solo mensaje un botón para abrir
+  el Flow y explicar que también puede continuar escribiendo. En la primera
+  versión, mantener consulta y cancelación en texto con controles interactivos
+  puntuales. No usar carruseles como menú predeterminado: requieren contenido
+  visual por tarjeta y no aportan por sí mismos a elegir una cita.
 - El cliente puede cancelar citas confirmadas; el número máximo de citas
   futuras simultáneas y las reglas de anticipación para cancelar aún deben
   precisarse.
@@ -109,35 +141,92 @@ negocio por accidente.
   conversación siguen siendo necesarios para reintentos y recuperación.
 - El número de WhatsApp del cliente se usa como contacto de la cita cuando la
   API lo entrega. Si no se obtiene, el bot lo solicitará.
+- **Al confirmar una reserva:** después de crear correctamente el evento y
+  persistir la referencia de la cita, Seresta envía una confirmación al cliente
+  y un aviso de nueva cita al número del propietario. El aviso al propietario
+  forma parte del MVP; la cita en Calendar sigue siendo la agenda y respaldo
+  operativo.
+- Si falla Google Calendar o la persistencia de la reserva, no enviar una
+  confirmación de éxito. Si solo falla la entrega de una notificación después
+  de confirmar la cita, conservar la reserva y reintentar la notificación de
+  forma idempotente mediante la bandeja/outbox.
+- El cliente inicia el chat desde el enlace del local, por lo que su
+  confirmación normalmente se envía dentro de la ventana abierta por ese
+  contacto. El aviso al propietario puede ocurrir fuera de su ventana de
+  atención: obtener su consentimiento explícito y, cuando corresponda, usar una
+  plantilla aprobada. No depender de que el propietario haya escrito
+  `/resumen` ese día para poder entregar una notificación operativa.
+- El cálculo preliminar del usuario es de alrededor de **COP 2.000 mensuales
+  por barbero** si cada cita genera un mensaje facturable y se ocupan
+  aproximadamente 20–22 espacios diarios; es un escenario estimado, no una
+  tarifa ni un costo garantizado. Dependerá de categoría, entregas, días de
+  operación y precios vigentes. El cupo gratuito de mensajes de servicio se
+  comparte por número central; el volumen total puede crecer con los barberos
+  y citas de todos los locales.
+- **Propuesta para el propietario:** permitir que escriba a Seresta, por
+  ejemplo con `/resumen`, para pedir un resumen de las citas de hoy o del día
+  anterior. Consultar los calendarios autorizados en tiempo real y responder
+  solo al propietario o rol autorizado, comprobando el teléfono y el local
+  asociado antes de revelar datos. El resumen debe limitarse a información
+  operativa necesaria; recopilar o mostrar medidas/preferencias de clientes
+  sería una función aparte que requiere propósito, consentimiento y retención
+  definidos.
+- Presentar esta opción como una ayuda recurrente para el propietario, quizá
+  durante el alta o al terminar su configuración (el momento exacto está por
+  decidir). El propietario inicia el mensaje, lo que puede abrir o renovar su
+  ventana de atención; no prometer que cada respuesta será gratuita, pues el
+  cupo de servicio y sus cargos aplican al número central compartido.
 - Para el límite global y la memoria del último local se guardará el mínimo
   identificador seudonimizado asociado al número. La seudonimización no elimina
   la necesidad de proteger esos datos.
+- La memoria del último local se guardará en D1 con una clave seudonimizada del
+  remitente, el `businessId` y las fechas de actualización y expiración. No se
+  guardarán el número/ID del remitente en claro ni el contenido de sus mensajes
+  en esa tabla. La expiración se comprobará al leer y una tarea periódica
+  eliminará las filas vencidas después de 30 días.
 - El cliente podrá pedir que Seresta olvide sus datos. En el comportamiento
   acordado, Seresta elimina sus propios datos/asociaciones; no elimina
   automáticamente eventos del Calendar controlado por el propietario.
-- En el MVP, la cita visible en el Calendar es el aviso al propietario y al
-  trabajador con quien este haya compartido la agenda. No se enviará todavía un
-  mensaje independiente al barbero.
-- El cobro al negocio se imagina **por trabajador**, pero el precio y sus
-  niveles quedan pendientes. Los costos y límites de Google deberán verificarse
+- El aviso de nueva cita por WhatsApp se envía al propietario, no
+  automáticamente a cada trabajador. Los trabajadores pueden consultar el
+  calendario conforme a los permisos que el propietario configure en Google.
+- El cobro al negocio se imagina **por trabajador** y se propone limitar la
+  cantidad de trabajadores según el plan. Faltan definir niveles, precios,
+  tratamiento de uso variable y costos incluidos. No asumir un cupo gratuito de
+  mensajes por cada trabajador: el número central y sus mensajes de servicio
+  son compartidos. Los costos y límites de Google también deberán verificarse
   antes de incorporarlos al cálculo de suscripción.
 
 ## 4. Flujo objetivo
 
-1. El propietario registra el local en el sitio y configura trabajadores,
-   servicios, horarios y zona horaria.
-2. Autoriza Google mediante OAuth. Seresta crea un calendario por trabajador
-   en esa cuenta y guarda la conexión asociada al local.
-3. El sitio presenta al propietario el enlace de WhatsApp central con el
-   identificador de enrutamiento del local.
-4. El cliente inicia el chat con ese enlace, o busca el local por nombre y
-   ciudad. Seresta resuelve un único local antes de consultar o crear citas.
-5. El cliente selecciona servicio, trabajador, fecha y horario. Seresta
-   consulta la agenda real y vuelve a comprobar disponibilidad antes de crear
-   la cita.
-6. El cliente confirma. Seresta crea el evento en el calendario del trabajador,
-   registra la referencia mínima y actualiza el límite diario global.
-7. El propietario gestiona permisos de Calendar para los trabajadores o la
+1. El propietario se registra en el sitio de Seresta, configura el local,
+   trabajadores, servicios y horarios, y autoriza Google mediante OAuth.
+   Seresta crea y verifica los calendarios de trabajadores antes de anunciar
+   que están listos.
+2. Al terminar el formulario, el portal abre (con acción del propietario) el
+   chat central con texto prellenado y un código de activación temporal,
+   aleatorio y de un solo uso. Seresta comprueba el alta pendiente y que el
+   remitente de WhatsApp coincida con el teléfono registrado; no confía en un ID
+   de negocio escrito por el usuario como prueba.
+3. Tras validar el alta, Seresta responde con el enlace de clientes para ese
+   local, instrucciones y comandos del propietario. Los enlaces de Calendar
+   son privados y requieren la cuenta autorizada; el propietario puede
+   compartir permisos desde Google.
+4. El cliente abre el enlace del local, revisa el mensaje prellenado y lo
+   envía. Seresta resuelve el local usando el código de enrutamiento validado,
+   muestra opciones interactivas y permite seguir por texto.
+5. Para reservar, el cliente puede conversar por texto o abrir el Flow
+   opcional. Ambos usan las mismas reglas y el servicio de disponibilidad;
+   cualquier horario mostrado se vuelve a consultar antes de confirmar.
+6. Al confirmar, Seresta crea el evento en el Calendar correcto y persiste la
+   referencia de reserva de forma idempotente. Solo después de que ambas
+   operaciones tengan éxito se considera confirmada y se actualiza el límite
+   diario global.
+7. Seresta envía confirmación al cliente y aviso de nueva cita al propietario.
+   La notificación al propietario requiere consentimiento y una ruta de envío
+   permitida por la ventana de atención o una plantilla aprobada cuando
+   corresponda. Los fallos de notificación se reintentan sin duplicar la cita.
+8. El propietario gestiona permisos de Calendar para los trabajadores o la
    secretaria desde Google.
 
 ## 5. Situación técnica observada
@@ -195,9 +284,10 @@ WhatsApp Business central
 - Tratar Google Calendar como agenda canónica; usar la base de Seresta para
   registro del local, trabajadores, OAuth, configuración, asociaciones mínimas
   de clientes, cupos diarios e infraestructura durable de mensajes.
-- El enlace de reanudación puede llevar el local en el ID/payload del botón
-  interactivo que vuelve en el webhook. Se deberá validar el formato, evitar
-  que datos privados viajen en el payload y no depender de memoria en proceso.
+- El control para iniciar un flujo nuevo puede llevar el local en el
+  ID/payload del botón interactivo que vuelve en el webhook. Se deberá validar
+  el formato, evitar que datos privados viajen en el payload y no depender de
+  memoria en proceso; el botón no restaura una conversación vencida.
 - El cierre automático de 10 minutos requiere estado durable y un mecanismo de
   tareas programadas confiable; no debe implementarse con un `setTimeout` en
   memoria que se pierda al reiniciar.
@@ -205,7 +295,7 @@ WhatsApp Business central
 ### Alojamiento y base de datos
 
 Cloudflare se eligió para la primera prueba técnica, no para producción. La web
-de iQDevTech ya está desplegada en Cloudflare, pero el repositorio auditado no
+de iQFeeDex ya está desplegada en Cloudflare, pero el repositorio auditado no
 contiene su frontend. Se propone mantener la web pública en el alojamiento
 actual y comprobar qué componentes sirven mejor el portal y el runtime:
 
@@ -390,9 +480,10 @@ desarrollar de lo que solo bloquea un piloto comercial.
   habilitado para el número, política de soporte/retención y criterios de
   costo/precio.
 - Mantener fuera del MVP: conexión de números propios de cada negocio,
-  aprobación manual de citas, aviso independiente al barbero, reprogramación
-  y registro inicial por WhatsApp. Flows visuales no son requisito si el texto
-  funciona.
+  aprobación manual de citas, avisos directos a cada trabajador,
+  reprogramación y registro inicial íntegramente por WhatsApp. El propietario
+  sí confirma su alta pendiente por el chat desde el sitio. Flows visuales no
+  son requisito si el texto funciona.
 
 **Tecnología/método:** escenarios de aceptación; tablero y decisiones
 registradas en este plan. Sin nuevas dependencias ni cambios de código.
@@ -465,22 +556,160 @@ composición ni los conectores de Seresta Local.
   del bundle/runtime, no intercambio/renovación de tokens, uso real del
   calendario ni aptitud para producción. La dependencia trae un bundle grande
   y requiere medir arranque/CPU y comparar alternativas antes de adoptarla.
-- **Workflow vs Cron:** revisión documental, no prueba ejecutable. Workflows
-  ofrece espera durable (`sleep`/`sleepUntil`) y reintentos; Cron dispara un
-  Worker según horario UTC y puede procesar vencimientos con D1, pero el cierre
-  queda sujeto al intervalo y latencia del disparador. La documentación indica
-  que cambios de Cron pueden tardar hasta 15 minutos en propagarse. No se
-  eligió mecanismo ni se ha probado la invalidación de expiraciones antiguas.
-- **Pendiente para completar la fase:** OAuth web con cuenta de prueba,
-  refresh/revocación y creación de calendario; prueba de espera durable y
-  comportamiento al reiniciar; revisar el subdominio real; integración manual
-  de webhook/API Meta con el número de prueba, sin ejecutar operaciones con
-  clientes.
+
+#### Registro de avance — 10 de noviembre de 2026
+
+- **Workflow vs Cron:** comparación implementada en
+  [`spikes/cloudflare-viability/`](./spikes/cloudflare-viability/) con
+  Wrangler 4.159.0 y D1 local. Se probaron ambos caminos con datos sintéticos:
+  vencimiento, renovación de generación y protección contra el cierre de un
+  estado renovado por una expiración antigua. Ambos pasaron. Para Workflows,
+  una instancia vieja despertó sin cerrar la generación nueva; la nueva se
+  cerró al alcanzar su propio vencimiento. Para Cron, el handler solo cerró el
+  registro vencido al invocarlo, y dejó activa la nueva generación.
+- **Comparación de recursos/UX:** un Cron por minuto implica aproximadamente
+  1.440 ejecuciones al día por aplicación y consultas indexadas a D1; es simple
+  y no crea una instancia durable por cada mensaje, pero la despedida llega
+  hasta cerca de un minuto después del umbral, más la latencia operativa. Un
+  Workflow permite despertar cerca del vencimiento y reintentar pasos, pero
+  genera una instancia durable por expiración/mensaje, con pasos y estado
+  persistido; los Workflows tienen cuotas/cargos de requests, CPU, pasos y
+  almacenamiento. Los mensajes nuevos dejan instancias antiguas esperando
+  hasta que despierten, aunque la generación impida que cierren el estado nuevo.
+  Referencias oficiales: [desarrollo local de Workflows](https://developers.cloudflare.com/workflows/build/local-development/),
+  [precios de Workflows](https://developers.cloudflare.com/workflows/reference/pricing/)
+  y [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+- **Aclaración del Product Owner (10/nov/2026):** acepta que el cierre o
+  despedida por inactividad pueda ocurrir aproximadamente un minuto después de
+  los diez minutos. Su rechazo anterior se debía a que entendió que la demora
+  aplicaba a las respuestas normales. Con esta aclaración, **D1 + Cron cada
+  minuto es la opción provisional recomendada**, sujeta a validar recuperación,
+  costos y comportamiento en el entorno real. El intervalo no garantiza un
+  máximo: fallos, reintentos o latencia de plataforma pueden retrasar más el
+  cierre.
+- **Rendimiento de respuestas:** la respuesta a cada mensaje entrante debe
+  procesarse por el camino del webhook/cola y no esperar al Cron de expiración.
+  Comprobar el vencimiento al procesar un nuevo mensaje: un Cron retrasado no
+  debe prolongar silenciosamente el contexto vencido.
+- **Optimización del sweep local:** el Cron cierra filas vencidas con un solo
+  `UPDATE` indexado y condicional en D1, no con una lectura seguida de una
+  escritura por conversación. La condición de vencimiento se vuelve a evaluar
+  atómicamente al actualizar, evitando cerrar una renovación que ya se guardó.
+  Esto reduce round trips, pero faltan pruebas con carga y definir retención de
+  los registros cerrados.
+- **Pendiente antes de producción:** comprobar recuperación tras reinicio,
+  solapamiento entre renovaciones y cierre, reintentos y entrega idempotente
+  de la despedida, además de medir latencia y recursos con carga sintética.
+  El spike solo cambia un estado local: no envía despedidas y sus endpoints no
+  tienen autenticación. No desplegarlo como implementación de producto.
+- **Pendiente para completar la fase:** revisar el subdominio real e integración
+  manual de webhook/API Meta después de agregar y configurar el número dedicado.
+  Probar solo con mensajes de prueba y autorización explícita, sin operaciones
+  con clientes. La prueba OAuth real se completa en el registro del 11/nov.
 
 **Conclusión provisional:** `go` para continuar probando Cloudflare Workers +
-D1 y mantener `googleapis` como candidato de prueba, no como decisión de
-producción. La fase sigue **en progreso** hasta resolver los puntos pendientes
-y decidir si la demora de cierre con Cron cumple la política de producto.
+D1 y mantener `googleapis` como candidato, no como decisión de producción. La
+prueba local de expiración quedó hecha; se recomienda provisionalmente D1 +
+Cron tras la aclaración del Product Owner. La fase sigue **en progreso** hasta
+validar el ciclo de vida completo y resolver los puntos externos.
+
+#### Registro de avance — 11 de noviembre de 2026
+
+- Se optimizó el sweep de Cron: un `UPDATE` condicional indexado reemplaza la
+  lectura de filas vencidas seguida de una escritura por fila. Reduce los
+  round trips a D1 y reevalúa el vencimiento dentro de la actualización
+  atómica.
+- **Validación local de ciclo de vida:** 25 vencimientos sintéticos se
+  cerraron en una ejecución; una conversación renovada permaneció activa con
+  generación 2; una expiración activa persistió en D1 local tras detener y
+  reiniciar Wrangler y se cerró al ejecutar el Cron simulado.
+- **Idempotencia concurrente:** se amplió la prueba del webhook para 8
+  reintentos concurrentes. Después, el Worker local con secretos sintéticos
+  recibió 20 entregas firmadas simultáneas con el mismo ID: todas respondieron
+  HTTP 200 y D1 local confirmó una sola fila.
+- **Preparación OAuth Google:** se agregó una prueba separada para cliente OAuth
+  de tipo Web con `state` aleatorio de un solo uso, PKCE S256 y el scope mínimo
+  `calendar.app.created`. Tras autorización explícita, crea, lee y borra un
+  calendario secundario temporal, comprueba el refresh token y lo revoca; no
+  persiste ni imprime tokens. Con credenciales ficticias se verificaron localmente
+  URL, redirect URI, scope, PKCE y rechazo de replay de `state`; no se llamó a
+  Google. El bundle de Wrangler fue 34,485 KiB (992.91 KiB gzip), reforzando que
+  el peso/CPU debe medirse y compararse antes de adoptar `googleapis`.
+- **OAuth Google real (autorizado por el usuario):** se completó el flujo con el
+  cliente Web del usuario y una cuenta de prueba. Google aceptó el callback; la
+  aplicación creó, leyó y eliminó el calendario secundario temporal, validó el
+  refresh token y lo revocó. No se persistieron ni registraron tokens; D1 quedó
+  con cero estados OAuth pendientes. Se eliminó `.dev.vars` después de la prueba.
+  Esta validación no equivale a aprobación/verificación de producción ni a una
+  integración desplegada.
+- `npm test` pasó 876/876; `npm run build`,
+  `npx vitest run tests/cloudflare-spike` (7/7) y los dry-runs de los Workers
+  de expiración y OAuth pasaron.
+  `git diff --check` solo emitió advertencias LF/CRLF conocidas.
+- No se usó WhatsApp ni datos de clientes. El Worker de webhook/expiración es un
+  spike local sin autenticación; no desplegarlo ni presentar el estado de
+  expiración como un cierre de conversación o una despedida entregada.
+- La prueba de Google sí accedió a la cuenta de prueba, pero solo creó, leyó y
+  eliminó el calendario temporal acordado. Para repetir OAuth, el usuario debe
+  proporcionar credenciales mediante `.dev.vars` local y autorizar esa nueva
+  prueba; nunca pegar ni subir las credenciales.
+- **Siguiente trabajo local:** modelar outbox, reintentos y retención para la
+  futura despedida. Asegurar que un mensaje entrante después de los diez minutos
+  no reactive contexto vencido aunque el Cron aún no haya corrido. El spike no
+  debe enviar mensajes reales.
+
+#### Registro de avance — 12 de noviembre de 2026
+
+- Se separó el manejo HTTP/D1 del adaptador `WorkflowEntrypoint` para poder
+  probar la lógica del spike sin cargar el runtime especial de Cloudflare en
+  Vitest.
+- Se agregó la migración local `0004_conversation_message_context.sql` y una
+  ruta sintética `POST /message`. El UPSERT evalúa en una sola operación si la
+  generación anterior sigue activa y vence en el futuro. Si el mensaje llega
+  tarde, inicia una generación nueva aunque el Cron todavía no haya cerrado la
+  fila; no arrastra el contexto anterior. La expiración continúa siendo
+  inmediata a los diez minutos, aunque la despedida real no está implementada.
+- Validación con D1/Wrangler exclusivamente local: renovación activa devolvió
+  `continued`; una conversación vencida antes del Cron devolvió `new`. La
+  migración local y el dry-run del Worker pasaron; la cobertura dirigida pasó
+  3/3 y `npm run build` pasó. No se conectó Meta, WhatsApp ni Google.
+- El usuario acordó retener solo los IDs de mensajes entrantes durante 8 días.
+  Meta documenta reintentos de webhooks de hasta 7 días en el modo estándar;
+  “No Storage” los reduce a una hora, pero el usuario aún no sabe si esa opción
+  estará activa. Se conserva el margen de 8 días hasta confirmarlo.
+- El usuario acordó 3 intentos totales para la despedida: intento inicial y
+  reintentos a los 30 segundos y 2 minutos, solo ante fallos recuperables. Si la
+  API acepta el envío, no se reintenta; un rechazo permanente termina en fallo.
+  Un timeout queda en estado `uncertain` y no se reintenta automáticamente
+  porque el proveedor pudo haber aceptado el mensaje. La reconciliación por
+  webhooks de estado no está implementada.
+- La migración local `0005_farewell_outbox_and_retention.sql` agrega un outbox
+  único por `(conversation_id, generation)` e índice para purgar IDs vencidos.
+  El Cron usa un batch D1 transaccional para encolar despedidas, cerrar
+  conversaciones vencidas y eliminar IDs con más de 8 días. El outbox registra
+  estados sintéticos (`pending`, `submitted`, `failed`, `uncertain`); no incluye
+  remitente ni contenido y no envía mensajes.
+- Validación de esta iteración: migración 0005 aplicada a D1 local; un Cron
+  sintético encoló una despedida por generación; se comprobaron estados
+  aceptado, reintento a los 30 s, segundo reintento a los 2 min, fallo terminal
+  al tercer intento y timeout incierto sin reintento. El Cron eliminó el ID de
+  9 días y conservó el ID de 1 día. Se agregaron pruebas automatizadas con
+  SQLite en memoria para el batch, la idempotencia de la cola, la retención y
+  los límites de reintento. `npm test` pasó 885/885; `npm run build`, el dry-run
+  de Wrangler y `git diff --check` pasaron. No se usaron cuentas ni datos reales.
+- **Pendiente:** decidir retención de registros terminales del outbox antes de
+  usar datos reales; implementar el adaptador de envío y la clasificación real
+  de respuestas de Meta después de agregar el número dedicado; reconciliar
+  estados inciertos. No desplegar este spike sin controles de autenticación y
+  seguridad.
+- **Siguiente trabajo:** revisar recuperación/idempotencia bajo ejecuciones
+  concurrentes con datos sintéticos. Antes de usar datos reales, definir cuánto
+  conservar filas terminales del outbox y verificar el modo “No Storage” de la
+  cuenta. La despedida real y la reconciliación de estados inciertos siguen
+  fuera del spike.
+- **Meta — 12 de noviembre:** el usuario confirmó que Meta aprobó la verificación
+  del negocio. Falta agregar/configurar el número dedicado; esto todavía no
+  valida el webhook, los permisos de envío ni la integración del producto.
 
 ### Fase 2 — Límites de aplicación y contexto multi-local
 
@@ -526,7 +755,7 @@ sin que todavía tenga que atender clientes.
   horarios y estados de configuración con migraciones versionadas.
 - Implementar registro, edición, validación y aislamiento de datos; inicialmente
   solo rol propietario salvo que se acuerde otro rol.
-- Crear la página pública de Seresta dentro del sitio iQDevTech y el portal
+- Crear la página pública de Seresta dentro del sitio iQFeeDex y el portal
   como aplicación separada bajo el subdominio aprobado.
 - Definir qué información es pública, cuál es privada y cómo se evita exponer
   identificadores o secretos.
@@ -651,8 +880,10 @@ reinicios, mensajes inesperados o falta de componentes interactivos.
   payload no sensible del local.
 - Añadir manejo de bandeja fallida, reintentos acotados, cuarentena/alertas y
   recuperación del outbox; especificar entrega al menos una vez.
-- Usar texto como experiencia completa de respaldo. Añadir botones/listas o
-  WhatsApp Flows solo donde reduzcan errores y tras comprobar compatibilidad.
+- Diseñar primero la entrada desde enlace con mensaje del cliente y guiar las
+  selecciones con botones/listas interactivos cuando sean compatibles;
+  investigar WhatsApp Flows como opción de experiencia, no como requisito.
+  Mantener texto como experiencia completa de respaldo.
 - Mantener mensajes breves y accesibles, explicar campos no entendidos y
   preservar datos válidos al pedir aclaración.
 
@@ -705,8 +936,8 @@ el repositorio.
 | **4 — Google Calendar** | Scope mínimo y consentimiento claro; jamás persistir refresh tokens en texto plano ni registrarlos. Un error/revocación de Calendar bloquea la confirmación, no genera un resultado exitoso de respaldo. |
 | **5 — WhatsApp Business** | Implementar el adaptador de Business API separado del de WhatsApp Web. El número/ID/token entregados son de prueba y no equivalen a credenciales de producción. No prometer entrega exactamente una vez si el proveedor no la garantiza; automatizaciones no llaman a Meta. |
 | **6 — Flujos de cita** | Calendar sigue siendo la fuente de verdad; revalidar antes de reservar. El límite global de tres debe ser atómico. No cambiar las reglas Local sin regresiones ni completar datos ambiguos por suposición. |
-| **7 — Expiración y UX** | No usar temporizadores en memoria como única persistencia. Texto es el camino completo de respaldo; WhatsApp Flows no es requisito para lanzar. Respetar la entrega saliente al menos una vez si no puede garantizarse exactamente una vez. |
-| **8 — Piloto** | No abrir a usuarios externos hasta completar los gates de OAuth, Meta, privacidad, seguridad y operación. No incluir reprogramación, aviso independiente al barbero ni números propios de negocio en este MVP. |
+| **7 — Expiración y UX** | No usar temporizadores en memoria como única persistencia. Preferir que el cliente inicie la conversación; no hacer proactividad innecesaria. Texto es el camino completo de respaldo; botones/listas y WhatsApp Flows se validan por accesibilidad y compatibilidad, y Flows no es requisito para lanzar. Respetar la entrega saliente al menos una vez si no puede garantizarse exactamente una vez. |
+| **8 — Piloto** | No abrir a usuarios externos hasta completar los gates de OAuth, Meta, privacidad, seguridad y operación. No incluir reprogramación, avisos directos a trabajadores ni números propios de negocio en este MVP. El aviso por WhatsApp al propietario tras una cita sí forma parte del alcance. |
 
 ## 8. Sitio web: propuesta de estructura y diseño
 
@@ -715,17 +946,17 @@ reemplaza el chat por un formulario web de reservas.
 
 ### Sitio público
 
-- El sitio existente es el de **iQDevTech**, desplegado actualmente en
-  `https://iq-devtech.iqdevtech.workers.dev/`. Su inicio ya presenta Seresta
-  como producto, con una descripción de Seresta Local en validación y Business
-  como propuesta futura.
+- El sitio existente es el de **iQFeeDex**; su URL actual aún conserva el
+  subdominio heredado `https://iq-devtech.iqdevtech.workers.dev/`. Su inicio ya
+  presenta Seresta como producto, con una descripción de Seresta Local en
+  validación y Business como propuesta futura.
 - El código fuente compartido es
   [`JohanGar-Dev/iQ-DevTech`](https://github.com/JohanGar-Dev/iQ-DevTech), un
   repositorio distinto del motor local. La raíz visible contiene archivos
   estáticos y no muestra un `package.json`; confirmar su flujo de despliegue
   antes de integrarle cambios.
 - El estilo visible es limpio y editorial, con fondo claro, azul/navy y CTA
-  amarillo. Se acordó presentar Seresta como producto avalado por iQDevTech,
+  amarillo. Se acordó presentar Seresta como producto avalado por iQFeeDex,
   con identidad propia pero relacionada. El creador del sitio confirma que
   puede modificarlo; se podrá mejorar la página pública para explicar Seresta.
 - **Inicio:** explicación breve de Seresta, beneficio para el local, cómo
@@ -769,29 +1000,37 @@ reemplaza el chat por un formulario web de reservas.
   contraseñas de Google.
 - No mostrar una cita como creada hasta tener confirmación del Calendar.
 
-El acuerdo es presentar y ofrecer Seresta dentro del ecosistema iQDevTech, con
+El acuerdo es presentar y ofrecer Seresta dentro del ecosistema iQFeeDex, con
 posibilidad de convertir el sitio en una **plataforma multiproducto**. Esto no
 obliga a acoplar el portal autenticado al código o al despliegue del marketing.
 La recomendación de arquitectura es mantener una aplicación del portal
 separada en el monorepo `FelipeGar17/Seresta`, compartiendo el núcleo con el
 runtime local mediante límites explícitos, y publicarla bajo el dominio de
-iQDevTech con una ruta o subdominio propio. Así el cliente percibe un mismo
+iQFeeDex con una ruta o subdominio propio. Así el cliente percibe un mismo
 ecosistema, mientras que autenticación, permisos, despliegues y reversión del
 portal permanecen aislados.
 
-Se acordó que la página pública de Seresta viva en una ruta del sitio iQDevTech
-(por ejemplo, `/productos/seresta`) y que el portal sea una aplicación y
-despliegue separados bajo un subdominio de iQDevTech (por ejemplo,
-`app.<dominio>/seresta`). La idea de largo plazo se puede describir como un
-**portal multiproducto de iQDevTech**, con Seresta como uno de sus productos.
-El backend debe autenticar y autorizar cada operación; ocultar vistas en el
-frontend no protege los datos. Falta elegir el dominio real y confirmar el
-enrutamiento/despliegue que lo hará posible en Cloudflare.
+Se definió la arquitectura de dominios definitiva bajo `iqfeedex.bond`:
 
-La URL actual termina en `workers.dev`; antes de publicar registro/OAuth para
-propietarios se debe definir un dominio controlado por iQDevTech/Seresta,
-configurar HTTPS y verificarlo en Google. Google requiere que la página pública
-y las políticas de privacidad/términos para una aplicación OAuth externa de
+| Dirección | Contenido |
+|---|---|
+| `iqfeedex.bond` | Empresa, servicios de desarrollo, portafolio y contacto. |
+| `seresta.iqfeedex.bond` | Presentación comercial de SERESTA, características, planes y demostración. |
+| `app.seresta.iqfeedex.bond` | Inicio de sesión y panel de administración de los negocios. |
+| `api.seresta.iqfeedex.bond` | API backend y webhook de WhatsApp Business (Meta). |
+
+La idea de largo plazo se puede describir como un **portal multiproducto de
+iQFeeDex**, con Seresta como uno de sus productos. El backend debe autenticar y
+autorizar cada operación; ocultar vistas en el frontend no protege los datos.
+Resta configurar el DNS, SSL y enrutamiento de estos dominios/subdominios en
+Cloudflare (saliendo de `workers.dev`) y verificar el dominio en Google Cloud
+para OAuth en producción.
+
+La URL heredada termina en `workers.dev` y conserva `iqdevtech` como
+subdominio de cuenta. Antes de publicar registro/OAuth para propietarios se
+debe completar la configuración de los dominios reales en Cloudflare, habilitar
+HTTPS y verificar el dominio en Google. Google requiere que la página pública y
+las políticas de privacidad/términos para una aplicación OAuth externa de
 producción estén en dominios verificados que controle el producto.
 
 ## 9. Casos de uso del MVP
@@ -832,16 +1071,226 @@ producción estén en dominios verificados que controle el producto.
 
 ## 10. Pendientes para la próxima sesión
 
+### Punto de partida inmediato — 13 de noviembre de 2026
+
+- **Replanteamiento de WhatsApp:** continuar primero con el diseño y los
+  prototipos de experiencia, sin implementar aún el adaptador de producción.
+  El número dedicado está vinculado y el panel indica que está suscrito a
+  webhooks; esto no confirma que un callback de Seresta reciba eventos ni que
+  los permisos y el envío estén validados.
+- Se revisó la documentación oficial del [WhatsApp Business Tools MCP](https://developers.facebook.com/documentation/mcp/whatsapp-business-tools-mcp)
+  y de [conexión de clientes MCP](https://developers.facebook.com/documentation/mcp/connect-an-mcp-client):
+  está en beta, actúa sobre los activos seleccionados del usuario y solicita
+  `business_management`, `whatsapp_business_management` y
+  `whatsapp_business_messaging` (incluye capacidades de escritura/envío). La
+  lista oficial actual de clientes compatibles no incluye Copilot en VS Code,
+  por lo que este agente no tiene aquí una conexión MCP de Meta disponible.
+  La lista publicada de herramientas incluye descubrimiento, números,
+  plantillas, webhooks y envío, pero no herramientas para diseñar/administrar
+  Flows. No añadir el MCP a la app de Seresta ni confundirlo con su integración
+  de runtime. Para conectarlo habría que usar un cliente compatible, revisar el
+  consentimiento OAuth y limitar cualquier prueba a lectura hasta contar con
+  autorización expresa para escrituras o envíos.
+- La documentación oficial confirma que un Flow puede abrirse mediante CTA en
+  una conversación iniciada por el usuario. La disponibilidad dinámica exige
+  un endpoint; la reserva debe usar el servicio común, consultar Calendar y
+  las reservas locales, y revalidar el horario al enviar. Evaluar primero un
+  prototipo: menú breve con botones/lista; al elegir Agendar, un único mensaje
+  con CTA del Flow y alternativa explícita por texto. Mantener consulta y
+  cancelación por texto con controles puntuales en la primera versión. El
+  carrusel queda fuera del camino principal salvo que el contenido visual
+  ayude de forma demostrable.
+- Revisar la skill de Meta en
+  [.github/skills/meta-whatsapp-business/SKILL.md](./.github/skills/meta-whatsapp-business/SKILL.md)
+  y su guía de
+  [Flows para citas](./.github/skills/meta-whatsapp-business/references/flows-for-appointments.md).
+- Antes de implementar, acordar qué prototipo validar y cómo hacerlo con
+  activos de prueba/sintéticos. Mantener la conversación por texto como ruta
+  completa y no duplicar reglas de reserva dentro de un Flow.
+- Tras crear una cita, el MVP enviará confirmación al cliente y aviso al
+  propietario. El cálculo preliminar del usuario estima cerca de COP 2.000
+  mensuales por barbero con 20–22 citas diarias y un mensaje facturable por
+  cita; usarlo solo como escenario de planificación hasta medir categorías,
+  entregas y operación real. Diseñar planes con límites por cantidad de
+  barberos, pero dejar precios, niveles y costos incluidos pendientes.
+- El propietario recibirá por WhatsApp un aviso cuando se cree una cita; esta
+  decisión actualiza el alcance anterior que dejaba Calendar como único aviso.
+  Al diseñar el envío, validar el número y consentimiento del propietario,
+  ventana de atención/plantilla y reintentos sin duplicar la reserva.
+- Evaluar un comando iniciado por el propietario (por ejemplo, `/resumen`)
+  para consultar agenda de hoy o citas del día anterior. Definir dónde
+  presentarlo, cómo verificar identidad/rol y local, qué datos mínimos incluir
+  y cómo tratar privacidad y costos. No mezclar datos de propietarios con el
+  flujo de clientes ni convertir el resumen en un mensaje proactivo.
+- Trabajar únicamente en **Seresta Intermediario**. Otro agente está
+  desarrollando Electron y el runtime de Seresta Local en el mismo árbol;
+  revisar `git status --short` y no sobrescribir ni revertir sus cambios.
+- La Fase 1 sigue abierta. El spike de expiración/outbox usa solo datos
+  sintéticos en D1 y no envía despedidas. Además de las pruebas previas de
+  vencimiento, renovación, reinicio e IDs duplicados, el 13/nov se agregó la
+  reclamación atómica de despedidas con token/lease: solo un trabajador puede
+  reclamar una fila; los resultados concurrentes solo se asientan una vez; un
+  lease vencido se marca `uncertain` y no se reintenta a ciegas.
+- La migración aditiva
+  `0006_farewell_delivery_claims.sql` reconstruye el outbox preservando filas y
+  agrega restricciones coherentes para claims; se aplicó únicamente a D1 local.
+  La prueba de Worker local terminó con resultado sintético `submitted` y sus
+  filas se eliminaron (cero filas de prueba restantes). No se conectó Meta ni
+  Google y no se desplegó el Worker.
+- Validación 13/nov: los cinco archivos de prueba de Cloudflare pasaron
+  (18/18); el tipo-check explícito del spike pasó; Wrangler dry-run produjo un
+  bundle de 16.85 KiB (3.71 KiB gzip); `npm test -- --maxWorkers=4` pasó
+  887/887 y `npm run build` pasó. La ejecución sin límite de workers tuvo un
+  timeout aislado en un test del coordinador (886/887); el archivo pasó al
+  ejecutarse solo (84/84), y la suite completa pasó al limitar workers.
+- Precisión histórica del webhook: el spike local en
+  `spikes/cloudflare-viability/src/index.ts` responde el desafío GET, valida
+  `X-Hub-Signature-256` en POST y persiste IDs de mensajes con deduplicación.
+  El 13/nov la prueba solo local cubrió eventos de estado, que en ese momento
+  se aceptaban sin persistir ni reconciliar. El Worker de staging se desplegó
+  posteriormente y Meta verificó su callback.
+- **Preparación local, 13/nov:** el callback limita POST a 5 MiB, rechazando
+  cuerpos sobredimensionados antes de parsear, y el Worker tiene limpieza
+  diaria de IDs con retención de ocho días (una jornada de margen sobre los
+  reintentos documentados por Meta). Pruebas focalizadas: 7/7; `npm run build`
+  pasó; Wrangler dry-run: 6.01 KiB (2.15 KiB gzip). No se desplegó ni se creó
+  D1 remota. El límite de 5 MiB debe contrastarse con el tamaño observado en
+  eventos de prueba de Meta antes de producción.
+- Se preparó `wrangler.webhook-staging.jsonc` con nombre y D1 separados,
+  solo la ruta `/webhook` y una carpeta de migraciones con la tabla de IDs.
+  El D1 local aislado
+  aplicó una migración. Runtime smoke test: desafío inválido respondió 403 y
+  `/state`/`/schedule` respondieron 404. Dry-run: 6.04 KiB (2.17 KiB gzip);
+  pruebas del webhook 7/7 y build pasaron. No se crearon recursos remotos ni
+  se configuró el panel de Meta. Para desplegar hace falta autorización
+  explícita y configurar los secretos desde Cloudflare sin compartirlos por chat.
+- El propietario creó la D1 remota y proporcionó su ID; ya está enlazada en la
+  configuración de staging. El 13/nov se aplicó con autorización la migración
+  remota `0001_webhook_messages.sql`: creó la tabla vacía de deduplicación y
+  registró la migración; no importó mensajes ni datos locales/de prueba. El
+  primer intento se detuvo antes de autenticarse. El propietario desplegó el
+  Worker de staging en
+  `https://seresta-webhook-staging.iqdevtech.workers.dev` (subdominio heredado
+  de la cuenta Cloudflare; no refleja el nombre actual de marca).
+  Verificación pública con token inválido: `/webhook` respondió 403 y las rutas
+  sintéticas `/state` y `/schedule` respondieron 404. Meta aún no está
+  conectado al motor; la suscripción al campo `messages` fue confirmada.
+  mTLS quedó desactivado. El método de pago ya fue añadido, pero falta la
+  plantilla `hello_world` para la prueba de envío; no se ha enviado ningún
+  mensaje real.
+- **Prueba Meta, 17/nov:** el panel reportó exitosa la prueba del campo
+  `messages` v27.0; el payload compartido fue una notificación sintética de
+  estado `delivered`, sin mensajes entrantes. El endpoint la acepta, cuenta el
+  estado y no persiste PII ni reconciliación.
+- **Parser local, 17/nov:** el webhook ahora normaliza mensajes de texto en
+  memoria, usando `from_user_id` como identificador preferido y `from` como
+  fallback; también cuenta estados, tipos no soportados y mensajes inválidos.
+  D1 conserva solo ID/fecha de mensajes entrantes; el cuerpo/contacto real no
+  se guarda y el handler desplegado no los pasa al motor. Pruebas focalizadas:
+  9/9; suite completa:
+  901/901; build y Wrangler dry-run (8.31 KiB, 2.64 KiB gzip) pasan.
+  `git diff --check` pasó. No se desplegó este cambio.
+- **Contrato hacia el núcleo, 17/nov:** el adaptador convierte el mensaje de
+  texto sintético al `IncomingConversationMessage` provider-neutral y una
+  prueba lo entrega a `ConversationCoordinator` con configuración validada y
+  `MemoryConversationStore`. No usa la composición Local ni persistencia real.
+  El negocio se entrega explícitamente; el resolver de local aún no está
+  conectado al Worker ni a la composición/procesador de Intermediario.
+- **Prototipo del resolver, 17/nov:** `business-resolver.ts` resuelve fixtures
+  por código público o nombre exacto; pide aclaración si código y nombre se
+  contradicen, requiere confirmación tras desambiguar por ciudad y propone el
+  último local solo si el recuerdo no ha vencido. El código de enrutamiento se
+  elimina antes de entregar el texto al coordinador. El helper define 30 días
+  desde una cita confirmada. Las pruebas sintéticas también recorren código →
+  adaptador → coordinador; cubren códigos duplicados/inactivos, selecciones
+  contradictorias y recuerdos vencidos. No usa contactos reales, Meta ni Calendar.
+- **Memoria del último local, 17/nov:** `D1LastBusinessStore` usa una clave HMAC
+  versionada del remitente, con mínimo 32 bytes de secreto; la base no recibe
+  el ID original. Guarda solo clave, `businessId` y fechas, ignora registros
+  vencidos al leer y ofrece purga explícita. La migración `0002` se aplicó y se
+  verificó en D1 **local**; no se aplicó remotamente, el Worker no llama al
+  repositorio y no existen filas de clientes.
+- **Procesador sintético, 17/nov:** `intermediary-processor.ts` resuelve el
+  negocio antes del núcleo; las selecciones ambiguas o el último local
+  recordado no se envían automáticamente al coordinador. Una prueba recorre
+  código de local → adaptador → coordinador → calendario en memoria y guarda
+  el último local únicamente cuando el coordinador devuelve
+  `awaiting-acknowledgment` tras crear la cita. Las salidas de selección siguen
+  siendo estructuradas; aún no existe UX de confirmación/selección ni envío.
+  Una fixture parseada desde el payload del webhook también llega al
+  coordinador con el código retirado del texto. 28 pruebas focalizadas pasan;
+  build pasa.
+- **Siguiente en Fase 1:** decidir y documentar la política de bandeja durable
+  antes de persistir contenido real en Cloudflare D1. El usuario eligió
+  **solo pruebas sintéticas**: no guardar texto ni identificador de contacto
+  real en D1; la memoria del local solo guardará la clave HMAC seudonimizada.
+  Siguiente: conectar un directorio durable de locales y completar las
+  respuestas de selección del procesador sintético, sin usar la composición
+  Local. Cualquier migración o despliegue remoto requiere autorización
+  explícita. El Worker de
+  expiración/outbox continúa siendo solo local.
+- La prueba manual OAuth de Google ya terminó con éxito el 11/nov: calendario
+  temporal creado/leído/eliminado, refresh validado/revocado y ningún token
+  persistido. No repetirla ni usar Google real en validaciones automáticas.
+- **Estado Meta/nombre:** el portafolio comercial y la aplicación se crearon
+  originalmente bajo `iQDevTech`; el usuario cambió el nombre del portafolio a
+  `iQFeeDex` el 11/nov. La empresa `DevTech` ya existe en Colombia y motivó la
+  búsqueda de otro nombre. El usuario aún no tiene una sociedad registrada y
+  está tramitando el RUT como persona natural. Meta aprobó la verificación del
+  negocio el 12/nov; el usuario vinculó el número dedicado el mismo día y el
+  panel indica una suscripción a webhooks, aún sin prueba de recepción o envío.
+  No usar identidad ni documentos de terceros ni declarar una sociedad inexistente;
+  comprobar disponibilidad de razón social/marca antes de formalizar un nombre
+  similar.
+- Mientras se configura el número, seguir con pruebas locales/sintéticas. No
+  usar clientes reales ni credenciales productivas sin autorización explícita;
+  no hace falta otra prueba manual por ahora.
+- El 10/nov el agente ejecutó accidentalmente `npm run dev -- --help` desde la
+  raíz: inició el runtime local y el log indicó conexión a Google Calendar.
+  Se detuvo al detectarlo; no se solicitó crear ni cancelar citas. No repetir
+  el comando ni iniciar integraciones reales durante la validación automática.
+- Antes de editar mañana, revisar el estado del árbol; hay cambios de
+  Seresta Local/Electron en paralelo y no deben revertirse ni sobrescribirse.
+
+### Coordinación y prevenciones (orquestador)
+
+- **Contrato multi-barbero ya avanzado en núcleo y config:** el agente del
+  Núcleo priorizará cerrar la auditoría end-to-end de `barberId` (y
+  `src/config/load-config.ts` ya soporta `serviceIds`, `businessHours` y
+  `closures` por barbero). Al iniciar la Fase 2 (límites multi-local),
+  reutilizar ese contrato sin duplicarlo.
+- **Árbol compartido y pruebas:** no tocar `src/core/`, `src/desktop/`,
+  `src/runtime/` ni `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`; revisar
+  `git status --short` antes de editar. Ante el timeout intermitente conocido de
+  `coordinator.test.ts`, validar con `npx vitest run --maxWorkers=4`.
+- **Límites de Fase 1 vigentes:** mantener pruebas estrictamente sintéticas sin
+  PII ni texto real en D1 hasta acordar la política de bandeja durable; toda
+  migración o despliegue remoto requiere autorización explícita.
+
+### Decisiones y dependencias pendientes
+
 1. **Despliegue:** Cloudflare queda elegido para la primera prueba técnica; aún
    falta validar Pages vs Worker Static Assets, Workers, D1 y Workflows/Cron, así
    como compatibilidad, límites y costo antes de elegir producción. Node.js
    administrado queda como alternativa. La web actual es
-   `https://iq-devtech.iqdevtech.workers.dev/`; su repositorio es
+   `https://iq-devtech.iqdevtech.workers.dev/` (URL heredada); su repositorio es
    `JohanGar-Dev/IQ-DevTech`, estático en la raíz y modificable por el usuario;
    falta confirmar el pipeline y el enrutamiento del subdominio del portal.
-2. **OAuth:** comprobar publicación y verificación del proyecto, scopes mínimos
-   para crear calendarios y operación sostenida de refresh tokens. La guía
-   oficial de [audiencia y estado de publicación OAuth](https://support.google.com/cloud/answer/15549945?hl=en)
+2. **OAuth:** el usuario informó que el proyecto está en producción, con
+   límite de 100 usuarios y cuota indicada de un millón de acciones diarias;
+   los detalles de esos límites y el estado de verificación no se han
+   confirmado. Comprobarlos y planear la operación sostenida de refresh tokens.
+   Respecto a scopes (verificado con documentación oficial de Google Calendar):
+   `https://www.googleapis.com/auth/calendar.app.created` cubre CRUD de
+   calendarios secundarios creados por la app y sus eventos, pero **no** cubre
+   `acl.insert` (compartir automáticamente por email). Si Intermediario
+   necesita compartir calendarios automáticamente por ACL al dar de alta
+   barberos (política aprobada por el PO), usar `calendar.app.created` +
+   `calendar.acls` (si solo gestiona calendarios creados por Seresta) o
+   `https://www.googleapis.com/auth/calendar` (si también debe listar/vincular
+   calendarios preexistentes), contemplando la verificación OAuth
+   correspondiente. La guía oficial de
+   [audiencia y estado de publicación OAuth](https://support.google.com/cloud/answer/15549945?hl=en)
    explica el límite de test users y la expiración en Testing.
 3. **Cuotas de Google:** la guía oficial de [cuotas de Calendar API](https://developers.google.com/workspace/calendar/api/guides/quota)
    describe cuotas por proyecto y usuario. Desde mayo de 2026, la documentación
@@ -850,14 +1299,32 @@ producción estén en dominios verificados que controle el producto.
    prometer que el costo es cero. El dato de “100 cuentas” no debe usarse como
    límite gratuito de calendarios: puede confundirse con usuarios de prueba
    OAuth.
-4. **Meta:** revisar [precios oficiales de WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing),
-   ventana de servicio, categorías y tarifas para Colombia al momento de lanzar.
-   No se presupone que todo mensaje de salida sea gratuito; el aviso al barbero
-   continúa fuera del MVP.
-5. **WhatsApp Flows:** la documentación oficial lista componentes de fecha y
-   calendario en los [componentes de Flows](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components.md/).
-   Falta probar si la experiencia deseada puede consultar horarios en tiempo
-   real y volver al diálogo de Seresta.
+4. **Meta — precios:** el modelo vigente cobra por cada mensaje de empresa
+   entregado, según categoría y mercado del número receptor, no por una
+   conversación de 24 horas. La tarifa oficial COP vigente desde el 1/oct/2026
+   lista utilidad en **COP 2,9455** por mensaje y marketing en **COP 46,0227**;
+   el nivel gratuito de 1.000 mensajes mensuales cubre únicamente mensajes de
+   servicio por número de WhatsApp Business; para el Intermediario sería un
+   fondo compartido del número central de Seresta, no un cupo por local. No
+   aplica a plantillas de utilidad iniciadas por Seresta. Una notificación diaria
+   al propietario que Meta acepte como plantilla de utilidad costaría
+   aproximadamente **COP 88,37 por 30 días** o **COP 91,31 por 31 días**, si
+   se entrega una al día. Requiere consentimiento y plantilla aprobada cuando
+   aplique; el contenido determina la categoría y una promoción puede ser
+   marketing. Revalidar la
+   [tarifa oficial](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)
+   y la clasificación al lanzar (Meta actualiza precios por trimestre). El MVP
+   incluye confirmación al cliente y aviso al propietario por cada reserva;
+   solicitar consentimiento para notificaciones y contemplar plantillas cuando
+   el propietario no tenga una ventana abierta. No enviar avisos directos a
+   cada trabajador en esta fase.
+5. **WhatsApp Flows:** validar un prototipo de reserva con Flow CTA en una
+   conversación iniciada por el cliente. Confirmar con pruebas que el endpoint
+   consulta disponibilidad real del Calendar y reservas locales, revalida el
+   horario al enviar y devuelve un error/alternativa clara si dejó de estar
+   disponible. Revisar la fecha/calendario y navegación accesible, cifrado,
+   versiones y renderizado en dispositivo. El Flow debe delegar al servicio de
+   reservas común; no implementar lógica propia de agenda dentro del Flow.
 6. **Límite global y borrado:** acordar cuánto dura el contador seudonimizado
    diario y qué pasa si una solicitud de borrado llega antes de medianoche.
 7. **Reglas de citas:** confirmar si el límite global de tres es solo por día o
@@ -866,24 +1333,37 @@ producción estén en dominios verificados que controle el producto.
 8. **Calendar y datos personales:** definir qué ocurre con información de una
    cita guardada en el Calendar del propietario cuando el cliente pide borrar
    sus datos de Seresta.
-9. **Suscripción:** definir prueba gratuita, niveles, límites por trabajadores y
-   método de cobro. La idea de precio por trabajador está acordada; los valores
-   no.
+9. **Suscripción:** definir prueba gratuita, niveles y límites por cantidad de
+   trabajadores/barberos y método de cobro. Se propone que el número de
+   barberos varíe por plan; los precios, cantidades y cargos incluidos siguen
+   pendientes. Modelar los mensajes facturables por cita con un escenario
+   preliminar de aproximadamente COP 2.000/barbero/mes a 20–22 citas diarias,
+   sin multiplicar por barbero el cupo gratuito de servicio del número central.
 10. **Acceso de trabajadores:** documentar que el propietario administra o
     comparte permisos desde Google; decidir si el portal de Seresta necesitará
     roles para propietario y secretaria en el MVP.
 11. **Diseño:** acordar logo/identidad, colores y tipografía definitivos de la
-    submarca Seresta; mejorar la página pública de producto en iQDevTech.
-12. **Flows:** decidir qué pasos van en un WhatsApp Flow frente a la
-    conversación normal; validar fecha visual, horarios dinámicos, respuesta
-    escrita y compatibilidad en clientes de WhatsApp.
-13. **Dominio:** Seresta se ofrecerá dentro del ecosistema iQDevTech; la
-    página pública irá en el sitio existente y el portal en un subdominio con
-    despliegue independiente. Falta elegir/configurar el dominio real (el
-    actual usa `workers.dev`) y verificarlo para Google OAuth.
-14. **Despliegue del sitio:** confirmar el pipeline actual de
-    `JohanGar-Dev/IQ-DevTech` y validar el enrutamiento del subdominio del
-    portal en Cloudflare.
+    submarca Seresta; mejorar la página pública de producto en iQFeeDex.
+12. **UX de WhatsApp:** diseñar para que el cliente inicie desde el enlace y
+    escriba primero; evaluar botones/listas para selecciones y WhatsApp Flows
+    cuando mejoren accesibilidad o reduzcan errores. Comparar qué pasos
+    requieren datos dinámicos frente a navegación fija, y mantener fecha,
+    horarios y confirmación integrados con el mismo motor y una alternativa
+    por texto.
+13. **Resumen para el propietario:** evaluar una solicitud entrante como
+    `/resumen` para agenda de hoy/ayer. Verificar identidad y permisos contra
+    el local antes de consultar Calendar; decidir el punto de promoción de la
+    función y excluir datos de cliente no necesarios.
+14. **Dominio:** los dominios definitivos ya están definidos: `iqfeedex.bond`
+    (empresa, servicios, portafolio y contacto), `seresta.iqfeedex.bond`
+    (presentación comercial de SERESTA, características, planes y demo),
+    `app.seresta.iqfeedex.bond` (inicio de sesión y panel de administración de
+    negocios) y `api.seresta.iqfeedex.bond` (API y webhook de Meta). Resta su
+    configuración en Cloudflare (DNS/SSL/enrutamiento, saliendo de
+    `workers.dev`) y la verificación del dominio en Google OAuth.
+15. **Despliegue del sitio:** confirmar el pipeline actual de
+    `JohanGar-Dev/IQ-DevTech` y validar el enrutamiento de los subdominios de
+    Seresta en Cloudflare.
 
 ## 11. Referencias del proyecto
 
@@ -893,7 +1373,7 @@ producción estén en dominios verificados que controle el producto.
 - [Procesador de mensajes](./src/core/messaging/incoming-message-processor.ts)
 - [Contrato de agenda](./src/core/reservations/reservation-calendar.ts)
 - [Persistencia SQLite local](./src/core/storage/sqlite-storage.ts)
-- [Sitio actual de iQDevTech](https://iq-devtech.iqdevtech.workers.dev/)
-- [Repositorio web de iQDevTech](https://github.com/JohanGar-Dev/iQ-DevTech)
+- [Sitio actual de iQFeeDex (URL heredada)](https://iq-devtech.iqdevtech.workers.dev/)
+- [Repositorio web con nombre heredado IQ-DevTech](https://github.com/JohanGar-Dev/IQ-DevTech)
 - [Repositorio Seresta](https://github.com/FelipeGar17/Seresta)
 - [Spike aislado Cloudflare](./spikes/cloudflare-viability/README.md)

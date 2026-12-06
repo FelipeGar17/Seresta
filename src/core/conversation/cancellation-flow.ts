@@ -7,6 +7,11 @@ import {
   formatBusinessDate,
   formatBusinessTime,
 } from '../time/business-time.js';
+import {
+  findBarber,
+  getBarberForExistingReservation,
+  getBusinessForBarber,
+} from '../booking/barber-policy.js';
 import type { ReservationRepository } from '../reservations/reservation-repository.js';
 import type { ReservationCalendar } from '../reservations/reservation-calendar.js';
 import { isExplicitConfirmation } from './booking-changes.js';
@@ -47,8 +52,11 @@ const describeReservation = (
   const service = business.services.find(
     (candidate) => candidate.id === reservation.serviceId,
   );
+  const barber = reservation.barberId
+    ? findBarber(business, reservation.barberId)
+    : undefined;
 
-  return `${service?.name ?? 'Cita'} — ${formatBusinessDate(reservation.startsAt, business.timezone)}, ${formatBusinessTime(reservation.startsAt, business.timezone)}`;
+  return `${service?.name ?? 'Cita'}${barber ? ` · ${barber.name}` : ''} — ${formatBusinessDate(reservation.startsAt, business.timezone)}, ${formatBusinessTime(reservation.startsAt, business.timezone)}`;
 };
 
 const parseSelection = (normalized: string, total: number): number | null => {
@@ -216,7 +224,16 @@ export async function continueCancellationFlow(
     return askConfirmation(conversation, selected, business, message, now);
   }
 
-  await calendar.deleteReservationEvent(business, selected);
+  let calendarBusiness = business;
+  if (selected.barberId) {
+    const barber = getBarberForExistingReservation(business, selected.barberId);
+    calendarBusiness = getBusinessForBarber(business, barber);
+  } else if (!business.googleCalendarId?.trim()) {
+    throw new Error(
+      `No se puede cancelar la cita "${selected.id}" porque no hay un calendario configurado.`,
+    );
+  }
+  await calendar.deleteReservationEvent(calendarBusiness, selected);
   await reservations.update({
     ...selected,
     status: 'cancelled',

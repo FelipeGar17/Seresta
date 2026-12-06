@@ -4,8 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local",
+    "dev:expiration": "wrangler dev --local --test-scheduled --config wrangler.expiration.jsonc",
     "deploy:dry-run": "wrangler deploy --dry-run",
+    "webhook:staging:dev": "wrangler dev --local --config wrangler.webhook-staging.jsonc",
+    "webhook:staging:dry-run": "wrangler deploy --dry-run --config wrangler.webhook-staging.jsonc",
+    "db:webhook:staging:local": "wrangler d1 migrations apply seresta-webhook-staging --local --config wrangler.webhook-staging.jsonc",
     "db:migrations:local": "wrangler d1 migrations apply seresta-viability --local",
+    "db:expiration:local": "wrangler d1 migrations apply seresta-viability --local --config wrangler.expiration.jsonc",
+    "db:oauth:local": "wrangler d1 migrations apply seresta-viability --local --config wrangler.oauth-probe.jsonc",
+    "oauth:dev": "wrangler dev --local --config wrangler.oauth-probe.jsonc",
+    "oauth:dry-run": "wrangler deploy --dry-run --config wrangler.oauth-probe.jsonc",
     "probe:googleapis": "wrangler deploy --config wrangler.googleapis-probe.jsonc --dry-run"
   },
   "dependencies": {

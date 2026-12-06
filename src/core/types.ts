@@ -20,6 +20,7 @@ export type ConversationIntent =
 // Estados que indican en qué paso del flujo se encuentra la conversación.
 export type ConversationState =
   | "idle"
+  | "collecting-barber"
   | "checking-availability"
   | "collecting-service"
   | "collecting-date"
@@ -55,6 +56,7 @@ export type ReservationStatus =
 // Los campos son opcionales porque el cliente puede proporcionarlos en
 // mensajes diferentes.
 export interface ReservationData {
+  barberId?: Identifier;
   customerName?: string;
   serviceId?: Identifier;
   requestedDate?: Date;
@@ -166,7 +168,7 @@ export interface ConversationMessage {
 // flujo corresponde: así un "2" no se confunde con una hora, un nombre o una
 // confirmación.
 export interface OfferedOptions {
-  kind: "service" | "time";
+  kind: "barber" | "service" | "time";
   // IDs de servicio o instantes ISO-8601, en el mismo orden que los números.
   values: string[];
 }
@@ -198,6 +200,7 @@ export interface Reservation {
   whatsappId: string;
   customerPhone?: string;
   customerName: string;
+  barberId?: Identifier;
   serviceId: Identifier;
   startsAt: Date;
   endsAt: Date;
@@ -222,18 +225,37 @@ export interface Service {
   active: boolean;
 }
 
+export interface BarberConfig {
+  id: Identifier;
+  name: string;
+  active: boolean;
+  googleCalendarId?: string;
+  calendarUrl?: string;
+  shareEmail?: string;
+  // Si se omite, el barbero ofrece todos los servicios activos del negocio.
+  serviceIds?: Identifier[];
+  // Si se omite, hereda el horario general del negocio. Los cierres generales
+  // siguen aplicando también cuando el barbero tiene horario propio.
+  businessHours?: WeeklyBusinessHours;
+  // Cierres/días no laborables específicos del barbero (además de los generales).
+  closures?: BusinessClosure[];
+}
+
 // Configuración necesaria para operar un negocio.
 export interface ConfiguracionNegocio {
   businessId: Identifier;
   name: string;
   timezone: string;
   whatsappNumber: string;
+  // Compatibilidad: calendario principal/por defecto. En modo multi-barbero,
+  // cada barbero puede tener su propio calendario.
   googleCalendarId: string;
   services: Service[];
   paymentMethods?: string[];
   businessHours?: WeeklyBusinessHours;
   closures?: BusinessClosure[];
   bookingPolicy?: BookingPolicy;
+  barbers?: BarberConfig[];
 }
 
 // Motivos de rechazo compartidos por todos los validadores del motor.

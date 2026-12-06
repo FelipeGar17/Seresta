@@ -5,6 +5,7 @@ import {
 } from '../storage/sqlite-schema.js';
 import {
   isSamePendingReservation,
+  reservationsShareSchedule,
   type ReservationRepository,
 } from './reservation-repository.js';
 
@@ -110,6 +111,7 @@ export class SqliteReservationRepository implements ReservationRepository {
       for (const row of rows) {
         const existing = decodeReservation(row.payload);
         if (
+          reservationsShareSchedule(existing, reservation) &&
           existing.startsAt < reservation.endsAt &&
           existing.endsAt > reservation.startsAt
         ) {

@@ -1,13 +1,15 @@
 import type {
   ConfiguracionNegocio,
+  Identifier,
   ReservationData,
 } from '../types.js';
 import { assertValidatedBusinessConfig } from '../../config/load-config.js';
 import {
-  analyzeMessage,
+  analyzeMessageWithCatalog,
   type MessageAnalysis,
   type MessageAnalysisOptions,
 } from '../nlp/message-analysis.js';
+import { toServiceCatalog } from '../nlp/service-catalog.js';
 import {
   resolveServiceMatch,
   type ServiceResolution,
@@ -22,6 +24,10 @@ export interface ReservationIntake {
   data: ReservationData;
 }
 
+export interface ReservationIntakeOptions extends MessageAnalysisOptions {
+  serviceIds?: readonly Identifier[];
+}
+
 /**
  * Primer paso del flujo de reserva: analiza el mensaje y resuelve el servicio
  * contra la configuración del negocio.
@@ -33,10 +39,21 @@ export interface ReservationIntake {
 export function analyzeReservationMessage(
   message: string,
   business: ConfiguracionNegocio,
-  options: MessageAnalysisOptions = {},
+  options: ReservationIntakeOptions = {},
 ): ReservationIntake {
   assertValidatedBusinessConfig(business);
-  const analysis = analyzeMessage(message, business, options);
+  const allowedIds =
+    options.serviceIds === undefined ? undefined : new Set(options.serviceIds);
+  const catalog = toServiceCatalog(
+    business.services.filter(
+      (service) => allowedIds === undefined || allowedIds.has(service.id),
+    ),
+  );
+  const analysis = analyzeMessageWithCatalog(
+    message,
+    catalog.length > 0 ? catalog : undefined,
+    { ...options, timeZone: options.timeZone ?? business.timezone },
+  );
   const serviceResolution = analysis.entities.serviceMatch
     ? resolveServiceMatch(analysis.entities.serviceMatch, business)
     : undefined;

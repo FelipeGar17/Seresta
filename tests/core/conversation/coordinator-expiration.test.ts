@@ -6,12 +6,13 @@ import {
 } from '../../../src/core/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
 import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 const start = new Date('2026-10-15T15:00:00.000Z');
 const minutesLater = (minutes: number): Date =>
   new Date(start.getTime() + minutes * 60 * 1000);
 
-const config = parseBusinessConfig({
+const config = withDefaultBarber(parseBusinessConfig({
   businessId: 'business-1',
   nombre: 'Barbería Central',
   zonaHoraria: 'America/Bogota',
@@ -28,7 +29,7 @@ const config = parseBusinessConfig({
     },
   ],
   horariosAtencion: { friday: [{ abreA: '08:00', cierraA: '18:00' }] },
-});
+}));
 
 const setup = () => {
   let current = start;
@@ -123,10 +124,10 @@ describe('expiración de la conversación', () => {
     expect(result.conversation.id).toBe('conversation-2');
     expect(result.reply).not.toMatch(/quedó confirmada/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toBeNull();
     await expect(
-      reservations.getById('reservation:conversation-2'),
+      reservations.getById('reservation:conversation-2:barber-default'),
     ).resolves.toBeNull();
   });
 
@@ -144,7 +145,7 @@ describe('expiración de la conversación', () => {
     expect(late.conversation.state).toBe('awaiting-cancellation');
     expect(late.reply).toMatch(/confirmas que deseas cancelar/i);
     await expect(
-      reservations.getById('reservation:conversation-1'),
+      reservations.getById('reservation:conversation-1:barber-default'),
     ).resolves.toMatchObject({ status: 'confirmed' });
   });
 

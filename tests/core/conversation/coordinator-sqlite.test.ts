@@ -8,10 +8,11 @@ import {
   openSqliteStorage,
   type SqliteStorage,
 } from '../../../src/core/storage/sqlite-storage.js';
+import { withDefaultBarber } from './barber-test-config.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');
 const contactId = '203843543527451@lid';
-const business = parseBusinessConfig({
+const business = withDefaultBarber(parseBusinessConfig({
   businessId: 'business-1',
   nombre: 'Barbería Central',
   zonaHoraria: 'America/Bogota',
@@ -28,7 +29,7 @@ const business = parseBusinessConfig({
     },
   ],
   horariosAtencion: { friday: [{ abreA: '08:00', cierraA: '18:00' }] },
-});
+}));
 
 const openedStorages: SqliteStorage[] = [];
 let temporaryDirectory: string | undefined;
@@ -197,7 +198,7 @@ describe('flujo conversacional con SQLite', () => {
     expect(cancelled.reply).toMatch(/fue cancelada/i);
     expect(cancelled.conversation.state).toBe('cancelled');
     await expect(
-      thirdStorage.reservations.getById('reservation:booking-1'),
+      thirdStorage.reservations.getById('reservation:booking-1:barber-default'),
     ).resolves.toMatchObject({
       status: 'cancelled',
       cancelledAt: now,

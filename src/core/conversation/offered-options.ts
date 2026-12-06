@@ -5,7 +5,7 @@ import { getLastBotQuestion } from './turn-utils.js';
 // válida cuando el bot acaba de ofrecer la lista y el flujo está en el paso
 // correspondiente; nunca se interpreta durante una confirmación ni como hora.
 
-export type OfferedOptionKind = 'service' | 'time';
+export type OfferedOptionKind = 'barber' | 'service' | 'time';
 
 export const OPTION_SELECTION_INSTRUCTION =
   'Responde solo con el número de la opción.';

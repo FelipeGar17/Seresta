@@ -11,10 +11,17 @@ export class MemoryReservationCalendar implements ReservationCalendar {
     to: Date,
     excludeReservationId?: string,
   ): Promise<ExistingAppointment[]> {
+    const barberId = business.barbers?.find(
+      (barber) => barber.googleCalendarId === business.googleCalendarId,
+    )?.id;
+
     return [...this.reservations.values()]
       .filter(
         (reservation) =>
           reservation.businessId === business.businessId &&
+          (barberId === undefined ||
+            reservation.barberId === undefined ||
+            reservation.barberId === barberId) &&
           reservation.id !== excludeReservationId &&
           reservation.startsAt < to &&
           reservation.endsAt > from,

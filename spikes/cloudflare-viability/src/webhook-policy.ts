@@ -1,0 +1,2 @@
+export const MAX_WEBHOOK_BODY_BYTES = 5 * 1024 * 1024;
+export const WEBHOOK_MESSAGE_ID_RETENTION_MS = 8 * 24 * 60 * 60 * 1000;

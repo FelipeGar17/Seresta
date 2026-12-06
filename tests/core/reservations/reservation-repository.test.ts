@@ -69,12 +69,51 @@ describe('MemoryReservationRepository', () => {
       startsAt: new Date('2026-11-05T21:00:00.000Z'),
       endsAt: new Date('2026-11-05T21:30:00.000Z'),
     });
+
     await expect(repository.createPendingIfAvailable(changed)).resolves.toBe(
       false,
     );
+    await expect(
+      repository.createPendingIfAvailable(
+        reservation('r1', { status: 'pending', barberId: 'barber-1' }),
+      ),
+    ).resolves.toBe(false);
     await expect(repository.getById('r1')).resolves.toMatchObject({
       startsAt: pending.startsAt,
     });
+  });
+
+  it('solo bloquea solapamientos del mismo barbero (y conserva bloqueos antiguos)', async () => {
+    const repository = new MemoryReservationRepository();
+    const first = reservation('barber-a', {
+      barberId: 'barber-a',
+      status: 'pending',
+    });
+
+    await expect(repository.createPendingIfAvailable(first)).resolves.toBe(
+      true,
+    );
+    await expect(
+      repository.createPendingIfAvailable(
+        reservation('barber-b', {
+          barberId: 'barber-b',
+          status: 'pending',
+        }),
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      repository.createPendingIfAvailable(
+        reservation('barber-a-overlap', {
+          barberId: 'barber-a',
+          status: 'pending',
+        }),
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      repository.createPendingIfAvailable(
+        reservation('legacy-overlap', { status: 'pending' }),
+      ),
+    ).resolves.toBe(false);
   });
 
   it('lista solo confirmadas, futuras, del contacto y ordenadas por inicio', async () => {

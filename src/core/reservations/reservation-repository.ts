@@ -12,11 +12,20 @@ export function isSamePendingReservation(
 ): boolean {
   return (
     existing.status === candidate.status &&
+    existing.barberId === candidate.barberId &&
     existing.serviceId === candidate.serviceId &&
     existing.startsAt.getTime() === candidate.startsAt.getTime() &&
     existing.endsAt.getTime() === candidate.endsAt.getTime()
   );
 }
+
+export const reservationsShareSchedule = (
+  first: Reservation,
+  second: Reservation,
+): boolean =>
+  first.barberId === undefined ||
+  second.barberId === undefined ||
+  first.barberId === second.barberId;
 
 // Contrato de almacenamiento de reservas definitivas. No conoce WhatsApp ni
 // Google Calendar; el almacenamiento en memoria es reemplazable por SQLite.

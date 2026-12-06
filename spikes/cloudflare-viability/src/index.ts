@@ -1,9 +1,17 @@
+import {
+  MAX_WEBHOOK_BODY_BYTES,
+  WEBHOOK_MESSAGE_ID_RETENTION_MS,
+} from './webhook-policy.js';
+import { parseWebhookEvents } from './webhook-events.js';
+
 export interface D1Result {
   success: boolean;
+  meta?: { changes?: number };
 }
 
 export interface D1PreparedStatement {
   bind(...values: string[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<D1Result>;
 }
 
@@ -15,10 +23,6 @@ export interface Env {
   DB: D1Database;
   META_WEBHOOK_VERIFY_TOKEN: string;
   META_APP_SECRET: string;
-}
-
-interface WebhookMessage {
-  id?: unknown;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -73,27 +77,6 @@ const matchesSecret = (candidate: string, expected: string): boolean => {
   return constantTimeEqual(candidateBytes, expectedBytes);
 };
 
-const extractMessageIds = (payload: unknown): string[] => {
-  if (!isRecord(payload) || !Array.isArray(payload.entry)) return [];
-  const ids = new Set<string>();
-
-  for (const entry of payload.entry) {
-    if (!isRecord(entry) || !Array.isArray(entry.changes)) continue;
-    for (const change of entry.changes) {
-      if (!isRecord(change) || !isRecord(change.value)) continue;
-      const messages = change.value.messages;
-      if (!Array.isArray(messages)) continue;
-      for (const message of messages as WebhookMessage[]) {
-        if (typeof message?.id === 'string' && message.id.length > 0) {
-          ids.add(message.id);
-        }
-      }
-    }
-  }
-
-  return [...ids];
-};
-
 const jsonResponse = (status: number, body: Record<string, unknown>): Response =>
   Response.json(body, { status });
 
@@ -120,9 +103,41 @@ const handleNotification = async (
   request: Request,
   env: Env,
 ): Promise<Response> => {
-  const body = await request.arrayBuffer();
+  const contentLength = request.headers.get('content-length');
+  if (
+    contentLength !== null &&
+    (!/^\d+$/u.test(contentLength) ||
+      Number(contentLength) > MAX_WEBHOOK_BODY_BYTES)
+  ) {
+    return new Response('Payload too large', { status: 413 });
+  }
+
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let bodySize = 0;
+  if (reader) {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bodySize += value.byteLength;
+      if (bodySize > MAX_WEBHOOK_BODY_BYTES) {
+        await reader.cancel();
+        return new Response('Payload too large', { status: 413 });
+      }
+      chunks.push(value);
+    }
+    reader.releaseLock();
+  }
+  const bodyBuffer = new ArrayBuffer(bodySize);
+  const body = new Uint8Array(bodyBuffer);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
   const signatureValid = await verifyWebhookSignature(
-    body,
+    bodyBuffer,
     request.headers.get('x-hub-signature-256'),
     env.META_APP_SECRET,
   );
@@ -135,8 +150,8 @@ const handleNotification = async (
     return new Response('Invalid JSON', { status: 400 });
   }
 
-  const messageIds = extractMessageIds(payload);
-  for (const messageId of messageIds) {
+  const events = parseWebhookEvents(payload);
+  for (const messageId of events.messageIds) {
     const result = await env.DB.prepare(
       'INSERT OR IGNORE INTO webhook_messages (message_id, received_at) VALUES (?, ?)',
     )
@@ -147,7 +162,30 @@ const handleNotification = async (
     }
   }
 
-  return jsonResponse(200, { status: 'accepted', messageCount: messageIds.length });
+  return jsonResponse(200, {
+    status: 'accepted',
+    messageCount: events.messageIds.length,
+    textMessageCount: events.textMessages.length,
+    statusCount: events.statusCount,
+    unsupportedMessageCount: events.unsupportedMessageCount,
+    invalidMessageCount: events.invalidMessageCount,
+  });
+};
+
+const runWebhookMaintenance = async (
+  db: D1Database,
+  now: number,
+): Promise<number> => {
+  const result = await db
+    .prepare('DELETE FROM webhook_messages WHERE received_at < ?')
+    .bind(
+      new Date(now - WEBHOOK_MESSAGE_ID_RETENTION_MS).toISOString(),
+    )
+    .run();
+  if (!result.success) {
+    throw new Error('D1 could not prune expired webhook message IDs');
+  }
+  return result.meta?.changes ?? 0;
 };
 
 const worker = {
@@ -161,6 +199,9 @@ const worker = {
       status: 405,
       headers: { Allow: 'GET, POST' },
     });
+  },
+  async scheduled(_controller: { cron: string }, env: Env): Promise<void> {
+    await runWebhookMaintenance(env.DB, Date.now());
   },
 };
 

@@ -53,6 +53,18 @@ export interface ExternalBusinessHoursInterval {
   cierraA: string;
 }
 
+export interface ExternalBarberConfig {
+  id: string;
+  nombre: string;
+  activo?: boolean;
+  calendarId?: string;
+  calendarUrl?: string;
+  email?: string;
+  serviceIds?: string[];
+  horariosAtencion?: Partial<Record<Weekday, ExternalBusinessHoursInterval[]>>;
+  cierres?: ExternalClosureConfig[];
+}
+
 export interface ExternalBusinessConfig {
   businessId: string;
   nombre: string;
@@ -69,6 +81,7 @@ export interface ExternalBusinessConfig {
   // Alias compatible del intervalo; la ubicación recomendada es dentro de
   // `politicaReservas`.
   intervaloAgendaMinutos?: number;
+  barberos?: ExternalBarberConfig[];
 }
 
 export class ConfigurationError extends Error {
@@ -229,56 +242,48 @@ const validateServiceCollisions = (services: Service[]): void => {
   });
 };
 
-const parseHours = (value: unknown): WeeklyBusinessHours => {
+const parseHoursObject = (
+  value: unknown,
+  field: string,
+  options: { allowEmpty?: boolean } = {},
+): WeeklyBusinessHours => {
   if (!isRecord(value)) {
-    throw new ConfigurationError(
-      'horariosAtencion',
-      'es obligatorio y debe ser un objeto',
-    );
+    throw new ConfigurationError(field, 'debe ser un objeto');
   }
 
   const result: WeeklyBusinessHours = {};
   for (const [day, intervals] of Object.entries(value)) {
     if (!WEEKDAY_ORDER.includes(day as Weekday)) {
-      throw new ConfigurationError(
-        `horariosAtencion.${day}`,
-        'día de la semana desconocido',
-      );
+      throw new ConfigurationError(`${field}.${day}`, 'día de la semana desconocido');
     }
     if (!Array.isArray(intervals)) {
-      throw new ConfigurationError(
-        `horariosAtencion.${day}`,
-        'debe ser un arreglo de intervalos',
-      );
+      throw new ConfigurationError(`${field}.${day}`, 'debe ser un arreglo de intervalos');
     }
 
     let previousClose = -1;
     result[day as Weekday] = intervals.map((entry, index) => {
       if (!isRecord(entry)) {
-        throw new ConfigurationError(
-          `horariosAtencion.${day}[${index}]`,
-          'debe ser un objeto',
-        );
+        throw new ConfigurationError(`${field}.${day}[${index}]`, 'debe ser un objeto');
       }
       const opensAt = requiredString(
         entry.abreA ?? entry.opensAt,
-        `horariosAtencion.${day}[${index}].abreA`,
+        `${field}.${day}[${index}].abreA`,
       );
       const closesAt = requiredString(
         entry.cierraA ?? entry.closesAt,
-        `horariosAtencion.${day}[${index}].cierraA`,
+        `${field}.${day}[${index}].cierraA`,
       );
       const opening = parseTimeToMinutes(opensAt);
       const closing = parseTimeToMinutes(closesAt);
       if (opening === undefined || closing === undefined || opening >= closing) {
         throw new ConfigurationError(
-          `horariosAtencion.${day}[${index}]`,
+          `${field}.${day}[${index}]`,
           'debe contener horas HH:mm válidas y abreA debe ser anterior a cierraA',
         );
       }
       if (opening < previousClose) {
         throw new ConfigurationError(
-          `horariosAtencion.${day}[${index}]`,
+          `${field}.${day}[${index}]`,
           'los intervalos no pueden superponerse ni estar desordenados',
         );
       }
@@ -288,17 +293,22 @@ const parseHours = (value: unknown): WeeklyBusinessHours => {
   }
 
   if (
+    !options.allowEmpty &&
     !Object.values(result).some(
       (intervals) => intervals !== undefined && intervals.length > 0,
     )
   ) {
-    throw new ConfigurationError(
-      'horariosAtencion',
-      'debe contener al menos un día con intervalos operativos',
-    );
+    throw new ConfigurationError(field, 'debe contener al menos un día con intervalos operativos');
   }
 
   return result;
+};
+
+const parseHours = (value: unknown): WeeklyBusinessHours => {
+  if (!isRecord(value)) {
+    throw new ConfigurationError('horariosAtencion', 'es obligatorio y debe ser un objeto');
+  }
+  return parseHoursObject(value, 'horariosAtencion');
 };
 
 const parseClosures = (value: unknown): BusinessClosure[] | undefined => {
@@ -312,10 +322,7 @@ const parseClosures = (value: unknown): BusinessClosure[] | undefined => {
     }
     const date = requiredString(entry.fecha ?? entry.date, `cierres[${index}].fecha`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new ConfigurationError(
-        `cierres[${index}].fecha`,
-        'debe usar el formato YYYY-MM-DD',
-      );
+      throw new ConfigurationError(`cierres[${index}].fecha`, 'debe usar el formato YYYY-MM-DD');
     }
     const parsed = new Date(`${date}T00:00:00.000Z`);
     if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
@@ -330,6 +337,105 @@ const parseClosures = (value: unknown): BusinessClosure[] | undefined => {
       throw new ConfigurationError(`cierres[${index}].motivo`, 'debe ser un texto');
     }
     return { date, reason: reason?.trim() || undefined };
+  });
+};
+
+const parseServiceIds = (value: unknown, field: string, serviceIds: Set<string>): string[] => {
+  const items = requiredArray(value, field);
+  const seen = new Set<string>();
+  return items.map((entry, index) => {
+    const id = requiredString(entry, `${field}[${index}]`);
+    if (!serviceIds.has(id)) {
+      throw new ConfigurationError(`${field}[${index}]`, `el servicio "${id}" no existe en la configuración`);
+    }
+    if (seen.has(id)) {
+      throw new ConfigurationError(`${field}[${index}]`, `el servicio "${id}" está duplicado`);
+    }
+    seen.add(id);
+    return id;
+  });
+};
+
+const parseBarbers = (
+  value: unknown,
+  serviceIds: Set<string>,
+): ConfiguracionNegocio['barbers'] => {
+  if (value === undefined) return undefined;
+  const items = requiredArray(value, 'barberos');
+  const ids = new Set<string>();
+
+  return items.map((entry, index) => {
+    const field = `barberos[${index}]`;
+    if (!isRecord(entry)) {
+      throw new ConfigurationError(field, 'debe ser un objeto');
+    }
+    const id = requiredString(entry.id, `${field}.id`);
+    if (ids.has(id)) {
+      throw new ConfigurationError(`${field}.id`, `el identificador "${id}" está duplicado`);
+    }
+    ids.add(id);
+    const name = requiredString(entry.nombre ?? entry.name, `${field}.nombre`);
+    const active =
+      entry.activo === undefined && entry.active === undefined
+        ? true
+        : typeof (entry.activo ?? entry.active) === 'boolean'
+          ? ((entry.activo ?? entry.active) as boolean)
+          : (() => {
+              throw new ConfigurationError(`${field}.activo`, 'debe ser booleano');
+            })();
+    const calendarIdRaw = entry.calendarId ?? entry.googleCalendarId;
+    const calendarId =
+      calendarIdRaw === undefined ? undefined : requiredString(calendarIdRaw, `${field}.calendarId`);
+    const emailRaw = entry.email ?? entry.shareEmail;
+    const shareEmail =
+      emailRaw === undefined ? undefined : requiredString(emailRaw, `${field}.email`);
+    const calendarUrlRaw = (entry as Record<string, unknown>).calendarUrl;
+    const calendarUrl =
+      calendarUrlRaw === undefined ? undefined : requiredString(calendarUrlRaw, `${field}.calendarUrl`);
+
+    const serviceIdsValue =
+      (entry.serviceIds ?? (entry as Record<string, unknown>).serviciosIds) as unknown;
+    const barberServiceIds =
+      serviceIdsValue === undefined
+        ? undefined
+        : parseServiceIds(serviceIdsValue, `${field}.serviceIds`, serviceIds);
+
+    const hoursRaw = entry.horariosAtencion ?? entry.businessHours;
+    const businessHours =
+      hoursRaw === undefined ? undefined : parseHoursObject(hoursRaw, `${field}.horariosAtencion`);
+    const barberClosuresRaw = (entry as Record<string, unknown>).cierres ?? (entry as Record<string, unknown>).closures;
+    const barberClosures =
+      barberClosuresRaw === undefined
+        ? undefined
+        : ((): BusinessClosure[] => {
+            const closures = requiredArray(barberClosuresRaw, `${field}.cierres`);
+            const dates = new Set<string>();
+            return closures.map((c, ci) => {
+              if (!isRecord(c)) throw new ConfigurationError(`${field}.cierres[${ci}]`, 'debe ser un objeto');
+              const date = requiredString((c as any).fecha ?? (c as any).date, `${field}.cierres[${ci}].fecha`);
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                throw new ConfigurationError(`${field}.cierres[${ci}].fecha`, 'debe usar el formato YYYY-MM-DD');
+              }
+              if (dates.has(date)) {
+                throw new ConfigurationError(`${field}.cierres[${ci}].fecha`, `la fecha "${date}" está duplicada`);
+              }
+              dates.add(date);
+              const reason = (c as any).motivo ?? (c as any).reason;
+              return { date, ...(typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {}) };
+            });
+          })();
+
+    return {
+      id,
+      name,
+      active,
+      ...(calendarId ? { googleCalendarId: calendarId } : {}),
+      ...(shareEmail ? { shareEmail } : {}),
+      ...(calendarUrl ? { calendarUrl } : {}),
+      ...(barberServiceIds ? { serviceIds: barberServiceIds } : {}),
+      ...(businessHours ? { businessHours } : {}),
+      ...(barberClosures && barberClosures.length > 0 ? { closures: barberClosures } : {}),
+    } as NonNullable<ConfiguracionNegocio['barbers']>[number];
   });
 };
 
@@ -414,7 +520,6 @@ export function parseBusinessConfig(
   const timezone = requiredString(input.zonaHoraria, 'zonaHoraria');
   validateTimeZone(timezone);
   const whatsappNumber = requiredString(input.whatsappNumero, 'whatsappNumero');
-  const googleCalendarId = requiredString(input.calendarId, 'calendarId');
   const rawServices = requiredArray(input.servicios, 'servicios');
   if (rawServices.length === 0) {
     throw new ConfigurationError('servicios', 'debe contener al menos un servicio');
@@ -432,6 +537,25 @@ export function parseBusinessConfig(
     input.politicaReservas,
     input.intervaloAgendaMinutos,
   );
+  const serviceIdSet = new Set(services.map((s) => s.id));
+  const barbers = parseBarbers(input.barberos, serviceIdSet);
+
+  const rawCalendarId = input.calendarId;
+  let googleCalendarId =
+    typeof rawCalendarId === 'string' ? rawCalendarId.trim() : '';
+  if (!googleCalendarId) {
+    const barberCalendar = (barbers ?? []).find(
+      (b) => b.active && b.googleCalendarId?.trim(),
+    )?.googleCalendarId;
+    if (barberCalendar) {
+      googleCalendarId = barberCalendar;
+    } else if (barbers && barbers.length > 0) {
+      // Se provisionará al crear/asignar calendarios (p.ej. "Crear calendarios faltantes").
+      googleCalendarId = 'pending-calendar';
+    } else {
+      throw new ConfigurationError('calendarId', 'debe ser un texto no vacío');
+    }
+  }
 
   const config: ConfiguracionNegocio = {
     businessId,
@@ -444,6 +568,7 @@ export function parseBusinessConfig(
     businessHours,
     closures,
     bookingPolicy,
+    ...(barbers ? { barbers } : {}),
   };
 
   validatedConfigurations.add(config);

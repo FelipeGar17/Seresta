@@ -125,6 +125,37 @@ describe('SqliteReservationRepository', () => {
     ).resolves.toBe(true);
   });
 
+  it('permite solapamientos entre barberos distintos, pero no del mismo', async () => {
+    const storage = openStorage(await createDatabasePath());
+    const first = reservation({
+      id: 'barber-a',
+      barberId: 'barber-a',
+      status: 'pending',
+    });
+
+    await expect(
+      storage.reservations.createPendingIfAvailable(first),
+    ).resolves.toBe(true);
+    await expect(
+      storage.reservations.createPendingIfAvailable(
+        reservation({
+          id: 'barber-b',
+          barberId: 'barber-b',
+          status: 'pending',
+        }),
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      storage.reservations.createPendingIfAvailable(
+        reservation({
+          id: 'barber-a-overlap',
+          barberId: 'barber-a',
+          status: 'pending',
+        }),
+      ),
+    ).resolves.toBe(false);
+  });
+
   it('solo reutiliza una reserva provisional si el contenido no cambió', async () => {
     const storage = openStorage(await createDatabasePath());
     const pending = reservation({ status: 'pending' });
@@ -142,6 +173,14 @@ describe('SqliteReservationRepository', () => {
           status: 'pending',
           startsAt: new Date('2026-10-16T21:00:00.000Z'),
           endsAt: new Date('2026-10-16T21:30:00.000Z'),
+        }),
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      storage.reservations.createPendingIfAvailable(
+        reservation({
+          status: 'pending',
+          barberId: 'barber-1',
         }),
       ),
     ).resolves.toBe(false);

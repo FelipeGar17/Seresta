@@ -8,10 +8,12 @@ import {
   formatBusinessDate,
   formatBusinessTime,
 } from '../time/business-time.js';
+import { getServicesForBarber } from './barber-policy.js';
 import { validateService } from './service-validator.js';
 
 export interface ReservationSummary {
   service: Service;
+  barberName?: string;
   customerName: string;
   startsAt: Date;
   endsAt: Date;
@@ -33,7 +35,13 @@ export function buildReservationSummary(
   if (!data.requestedDate || !data.requestedTime) return undefined;
   if (Number.isNaN(data.requestedDate.getTime())) return undefined;
 
-  const serviceResult = validateService(business, data.serviceId);
+  const serviceBusiness = data.barberId
+    ? {
+        ...business,
+        services: getServicesForBarber(business, data.barberId),
+      }
+    : business;
+  const serviceResult = validateService(serviceBusiness, data.serviceId);
   if (!serviceResult.valid) return undefined;
 
   const startsAt = combineDateAndTime(
@@ -42,9 +50,13 @@ export function buildReservationSummary(
     business.timezone,
   );
   if (!startsAt) return undefined;
+  const barberName = data.barberId
+    ? business.barbers?.find((barber) => barber.id === data.barberId)?.name
+    : undefined;
 
   return {
     service: serviceResult.value,
+    ...(barberName ? { barberName } : {}),
     customerName: data.customerName.trim(),
     startsAt,
     endsAt: new Date(
@@ -62,6 +74,7 @@ export function formatReservationSummary(
     '📝 *Resumen de tu cita*',
     '',
     `• ✂️ Servicio: ${summary.service.name}`,
+    ...(summary.barberName ? [`• 💈 Barbero: ${summary.barberName}`] : []),
     `• 📅 Fecha: ${formatBusinessDate(summary.startsAt, timeZone)}`,
     `• 🕒 Hora: ${formatBusinessTime(summary.startsAt, timeZone)}`,
     `• 👤 Nombre: ${summary.customerName}`,

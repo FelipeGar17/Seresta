@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seresta-webhook-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "secrets": {
+    "required": ["META_WEBHOOK_VERIFY_TOKEN", "META_APP_SECRET"]
+  },
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "seresta-webhook-staging",
+      "database_id": "a95d8f4f-bb07-4906-af5a-fbd9fc039268",
+      "migrations_dir": "migrations-webhook-staging"
+    }
+  ]
+}
