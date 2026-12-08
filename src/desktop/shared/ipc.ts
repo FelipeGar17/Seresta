@@ -13,6 +13,9 @@
   configValidate: 'config:validate',
   configSave: 'config:save',
   configEnsureBarberCalendars: 'config:ensure-barber-calendars',
+  googleConnect: 'google:connect',
+  googleDisconnect: 'google:disconnect',
+  googleGetAuthStatus: 'google:get-auth-status',
 } as const;
 
 export type RuntimeUiState =

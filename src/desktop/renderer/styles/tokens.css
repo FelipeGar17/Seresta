@@ -1,0 +1,63 @@
+/* ==========================================================
+   Seresta Local · Tokens de diseño
+   Paleta oficial combinada con superficies limpias y semánticas.
+   ========================================================== */
+:root {
+  /* Marca Seresta */
+  --brand-primary: #4f46e5;
+  --brand-primary-hover: #4338ca;
+  --brand-deep: #1e1b4b;
+  --brand-soft: #f5f3ff;
+  --brand-border: #ddd6fe;
+  --brand-accent: #ffc83d;
+  --brand-confirm: #2bb673;
+
+  /* Superficies y texto */
+  --bg-app: #f4f5f8;
+  --bg-sidebar: #fbfbfd;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f9fc;
+  --bg-hover: rgba(30, 27, 75, 0.045);
+  --bg-selected: #eef2ff;
+
+  --text-primary: #181826;
+  --text-secondary: #525866;
+  --text-muted: #717684;
+  --text-on-dark: #ffffff;
+
+  --border-subtle: #e4e7ec;
+  --border-strong: #cbd5e1;
+
+  /* Estados semánticos claros (afirmar / advertir / negar) */
+  --bg-success: #e6f6ed;
+  --border-success: #9fdbb9;
+  --text-success: #146c3b;
+
+  --bg-warning: #fef5e1;
+  --border-warning: #f5d38e;
+  --text-warning: #8a5200;
+
+  --bg-danger: #fdecec;
+  --border-danger: #f5b5b5;
+  --text-danger: #9f1c1c;
+
+  --bg-info: #eef2ff;
+  --border-info: #c7d2fe;
+  --text-info: #3730a3;
+
+  --bg-neutral-banner: #eef0f4;
+  --border-neutral-banner: #d5d9e2;
+  --text-neutral-banner: #383e4c;
+
+  /* Escala consistente de radios y sombras */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-modal: 0 16px 40px rgba(16, 24, 40, 0.18);
+
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+}

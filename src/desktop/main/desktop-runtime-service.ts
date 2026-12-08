@@ -1,5 +1,7 @@
 import { createLocalRuntime } from '../../runtime/local-runtime.js';
 import type { LocalRuntimeEvent } from '../../runtime/local-runtime.js';
+import type { AppPaths } from '../../runtime/app-paths.js';
+import { resolveAppPaths } from '../../runtime/app-paths.js';
 import type {
   ComponentStatus,
   DesktopStatusSnapshot,
@@ -9,9 +11,24 @@ import type {
 } from '../shared/ipc.js';
 import { DiagnosticsStore } from './diagnostics.js';
 import { qrStringToDataUrl } from './qr.js';
+import { authorizeGoogleCalendarWithLoopback } from '../../connectors/google-calendar/oauth-loopback.js';
+import {
+  createGoogleCalendarOAuthClient,
+  deleteGoogleCalendarTokens,
+  isInvalidGrantError,
+  loadGoogleCalendarTokens,
+  resolveGoogleCalendarAuthPaths,
+} from '../../connectors/google-calendar/google-calendar-auth.js';
+import { createDesktopGoogleCalendarTokenStore } from './google-token-store.js';
+import { GoogleCalendarConnector } from '../../connectors/google-calendar/google-calendar-connector.js';
 
 type Listener = (status: DesktopStatusSnapshot) => void;
 type RuntimeLike = { start(): Promise<void>; stop(reason?: string): Promise<void> };
+
+export interface DesktopRuntimeServiceOptions {
+  openExternal?: (url: string) => Promise<void> | void;
+  getPaths?: () => Partial<AppPaths>;
+}
 
 function stoppedComponents(): DesktopStatusSnapshot['components'] {
   return {
@@ -37,13 +54,30 @@ export class DesktopRuntimeService {
   private runtime: RuntimeLike | null = null;
   private starting = false;
   private stopping = false;
+  private connectingGoogle = false;
   private readonly listeners = new Set<Listener>();
   private readonly diagnostics = new DiagnosticsStore();
+  private readonly options: DesktopRuntimeServiceOptions;
   private status: DesktopStatusSnapshot = {
     state: 'stopped',
     detail: 'Listo para iniciar.',
     components: stoppedComponents(),
   };
+
+  constructor(options: DesktopRuntimeServiceOptions = {}) {
+    this.options = options;
+  }
+
+  private getPaths() {
+    return resolveAppPaths(this.options.getPaths?.());
+  }
+
+  private getGoogleAuth() {
+    const paths = this.getPaths();
+    const authPaths = resolveGoogleCalendarAuthPaths(paths.googleAuthDir);
+    const tokenStore = createDesktopGoogleCalendarTokenStore(authPaths);
+    return { paths, authPaths, tokenStore };
+  }
 
   onStatus(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -127,23 +161,156 @@ export class DesktopRuntimeService {
   async requestCalendarReauth(): Promise<void> {
     this.diagnostics.add('warning', 'Se solicitó reautorización de Google Calendar.');
     await this.stop('reauth-calendar');
+    if (!this.options.openExternal) {
+      this.update({
+        state: 'error',
+        detail: 'Google Calendar necesita autorización.',
+        whatsappQrDataUrl: undefined,
+        components: {
+          whatsapp: { state: 'idle', label: 'Detenido', detail: 'Se detuvo el runtime para reautorizar Calendar.' },
+          calendar: {
+            state: 'action-required',
+            label: 'Reautorización requerida',
+            detail:
+              'Autoriza Google Calendar y vuelve a iniciar. En desarrollo: ejecuta "npm run calendar:auth".',
+            action: 'retry',
+            actionLabel: 'Ya autoricé, reintentar',
+          },
+          inbox: { state: 'idle', label: 'En espera', detail: 'Se activará al iniciar correctamente.' },
+        },
+      });
+      return;
+    }
+
+    await this.connectGoogleCalendar();
+  }
+
+  async connectGoogleCalendar(): Promise<void> {
+    if (this.connectingGoogle) return;
+    if (!this.options.openExternal) {
+      throw new Error('La conexión de Google no está disponible en este entorno.');
+    }
+    this.connectingGoogle = true;
     this.update({
-      state: 'error',
-      detail: 'Google Calendar necesita autorización.',
+      state: 'stopped',
+      detail: 'Conecta tu cuenta de Google Calendar en el navegador...',
       whatsappQrDataUrl: undefined,
       components: {
-        whatsapp: { state: 'idle', label: 'Detenido', detail: 'Se detuvo el runtime para reautorizar Calendar.' },
+        ...this.status.components,
+        whatsapp: { state: 'idle', label: 'Detenido', detail: 'El servicio se iniciará después de autorizar Calendar.' },
         calendar: {
-          state: 'action-required',
-          label: 'Reautorización requerida',
-          detail:
-            'Autoriza Google Calendar y vuelve a iniciar. En desarrollo: ejecuta "npm run calendar:auth". La autorización desde la app se habilitará en una fase posterior.',
-          action: 'retry',
-          actionLabel: 'Ya autoricé, reintentar',
+          state: 'starting',
+          label: 'Esperando autorización',
+          detail: 'Se abrió el navegador para autorizar Google Calendar. Completa el proceso y vuelve a Seresta.',
         },
         inbox: { state: 'idle', label: 'En espera', detail: 'Se activará al iniciar correctamente.' },
       },
     });
+    this.diagnostics.add('info', 'Iniciando autorización OAuth de Google Calendar.');
+
+    try {
+      const { authPaths, tokenStore } = this.getGoogleAuth();
+      const auth = await createGoogleCalendarOAuthClient({ paths: authPaths, tokenStore });
+      await authorizeGoogleCalendarWithLoopback({
+        auth,
+        paths: authPaths,
+        tokenStore,
+        openUrl: (url) => this.options.openExternal!(url),
+      });
+      this.diagnostics.add('info', 'Google Calendar autorizado correctamente.');
+      this.update({
+        state: 'stopped',
+        detail: 'Google Calendar conectado. Ya puedes iniciar Seresta.',
+        whatsappQrDataUrl: undefined,
+        components: {
+          ...this.status.components,
+          whatsapp: { state: 'idle', label: 'Detenido', detail: 'Listo para iniciar cuando quieras.' },
+          calendar: {
+            state: 'ok',
+            label: 'Autorizado',
+            detail: 'La cuenta de Google Calendar quedó conectada. Inicia el servicio para verificar acceso.',
+            action: 'retry',
+            actionLabel: 'Iniciar servicio',
+          },
+          inbox: { state: 'idle', label: 'En espera', detail: 'Se activará al iniciar correctamente.' },
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.diagnostics.add('error', `No se pudo autorizar Google Calendar: ${message}`);
+      this.update({
+        state: 'error',
+        detail: 'No se pudo conectar Google Calendar.',
+        whatsappQrDataUrl: undefined,
+        components: {
+          ...this.status.components,
+          whatsapp: { state: 'idle', label: 'Detenido', detail: 'Se detuvo durante la autorización de Calendar.' },
+          calendar: {
+            state: 'action-required',
+            label: 'Requiere autorización',
+            detail: `No se pudo completar la autorización. ${message}`,
+            action: 'reauthorize-calendar',
+            actionLabel: 'Reintentar autorización',
+          },
+          inbox: { state: 'idle', label: 'En espera', detail: 'Se activará al iniciar correctamente.' },
+        },
+      });
+      throw error instanceof Error ? error : new Error(message);
+    } finally {
+      this.connectingGoogle = false;
+    }
+  }
+
+  async disconnectGoogleCalendar(): Promise<void> {
+    await this.stop('disconnect-calendar');
+    const { authPaths, tokenStore } = this.getGoogleAuth();
+    try {
+      const tokens = await tokenStore.load();
+      if (tokens?.access_token || tokens?.refresh_token) {
+        const auth = await createGoogleCalendarOAuthClient({ paths: authPaths, tokenStore });
+        auth.setCredentials(tokens);
+        try {
+          const tokenToRevoke = tokens.refresh_token ?? tokens.access_token;
+          if (tokenToRevoke) await auth.revokeToken(tokenToRevoke);
+        } catch (error) {
+          // Si falla la revocación remota, igual limpiamos localmente.
+          const detail = error instanceof Error ? error.message : String(error);
+          this.diagnostics.add('warning', `No se pudo revocar el token en Google (se limpiará localmente): ${detail}`);
+        }
+      }
+    } catch (error) {
+      // Si no hay credenciales/tokens legibles, seguimos con limpieza local.
+      const detail = error instanceof Error ? error.message : String(error);
+      this.diagnostics.add('warning', `No se pudo leer la sesión de Google para revocarla: ${detail}`);
+    }
+
+    await tokenStore.delete();
+    this.diagnostics.add('info', 'Google Calendar desconectado localmente.');
+    this.update({
+      state: 'stopped',
+      detail: 'Google Calendar desconectado. Conéctalo de nuevo cuando quieras.',
+      whatsappQrDataUrl: undefined,
+      components: {
+        ...stoppedComponents(),
+        calendar: {
+          state: 'action-required',
+          label: 'Desconectado',
+          detail: 'La cuenta de Google fue desconectada en este equipo. Conecta una cuenta para continuar.',
+          action: 'reauthorize-calendar',
+          actionLabel: 'Conectar Google Calendar',
+        },
+      },
+    });
+  }
+
+  async getCalendarAuthStatus(): Promise<{ connected: boolean; tokenPath: string; hasRefreshToken: boolean }>{
+    const { authPaths, tokenStore } = this.getGoogleAuth();
+    const tokens = await tokenStore.load();
+    return {
+      connected: !!tokens && (!!tokens.access_token || !!tokens.refresh_token),
+      tokenPath: authPaths.tokenPath,
+      hasRefreshToken: !!tokens?.refresh_token,
+    };
   }
 
   private async startReal(): Promise<void> {
@@ -151,6 +318,13 @@ export class DesktopRuntimeService {
       paths: {
         businessConfigPath: process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json',
         sqliteDatabasePath: process.env.SQLITE_DATABASE_PATH ?? 'data/appointments.sqlite',
+      },
+      deps: {
+        createCalendar: async (p) => {
+          const authPaths = resolveGoogleCalendarAuthPaths(p.googleAuthDir);
+          const tokenStore = createDesktopGoogleCalendarTokenStore(authPaths);
+          return GoogleCalendarConnector.create({ paths: authPaths, tokenStore });
+        },
       },
       onEvent: (event) => {
         void this.handleRuntimeEvent(event);
@@ -313,18 +487,23 @@ export class DesktopRuntimeService {
   private handleRuntimeError(message: string, fatal: boolean): void {
     this.diagnostics.add(fatal ? 'error' : 'warning', fatal ? `Error fatal: ${message}` : `Aviso: ${message}`);
     if (isCalendarAuthProblem(message)) {
+      const invalidGrant = /invalid_grant/i.test(message);
+      if (invalidGrant) void this.cleanupInvalidGrantTokens();
       this.update({
         state: fatal ? 'error' : this.status.state,
-        detail: 'Hay un problema con la autorización de Google Calendar.',
+        detail: invalidGrant
+          ? 'La conexión con Google Calendar venció o fue revocada. Reconecta tu cuenta.'
+          : 'Hay un problema con la autorización de Google Calendar.',
         components: {
           ...this.status.components,
           calendar: {
             state: 'action-required',
-            label: 'Requiere autorización',
-            detail:
-              'La autorización de Google Calendar falta, expiró o no es válida. Reautoriza y vuelve a iniciar.',
+            label: invalidGrant ? 'Reconexión requerida' : 'Requiere autorización',
+            detail: invalidGrant
+              ? 'La autorización de Google ya no es válida (invalid_grant). Se limpiaron los tokens locales. Vuelve a conectar Google Calendar.'
+              : 'La autorización de Google Calendar falta, expiró o no es válida. Reautoriza y vuelve a iniciar.',
             action: 'reauthorize-calendar',
-            actionLabel: 'Reautorizar',
+            actionLabel: invalidGrant ? 'Reconectar Google' : 'Reautorizar',
           },
         },
       });
@@ -354,6 +533,8 @@ export class DesktopRuntimeService {
     this.runtime = null;
     this.diagnostics.add('error', `No se pudo iniciar: ${message}`);
     const calendarProblem = isCalendarAuthProblem(message);
+    const invalidGrant = /invalid_grant/i.test(message);
+    if (invalidGrant) void this.cleanupInvalidGrantTokens();
     this.update({
       state: 'error',
       detail: 'No se pudo iniciar Seresta Local. Revisa los detalles y vuelve a intentar.',
@@ -369,11 +550,12 @@ export class DesktopRuntimeService {
         calendar: calendarProblem
           ? {
               state: 'action-required',
-              label: 'Requiere autorización',
-              detail:
-                'Falta autorizar Google Calendar o la autorización no es válida. En desarrollo: "npm run calendar:auth".',
+              label: invalidGrant ? 'Reconexión requerida' : 'Requiere autorización',
+              detail: invalidGrant
+                ? 'La autorización de Google ya no es válida (invalid_grant). Se limpiaron los tokens locales. Vuelve a conectar Google Calendar.'
+                : 'Falta autorizar Google Calendar o la autorización no es válida. Puedes conectar desde la app.',
               action: 'reauthorize-calendar',
-              actionLabel: 'Reautorizar',
+              actionLabel: invalidGrant ? 'Reconectar Google' : 'Conectar Google Calendar',
             }
           : {
               state: 'error',
@@ -385,6 +567,17 @@ export class DesktopRuntimeService {
         inbox: { state: 'idle', label: 'En espera', detail: 'Se activará cuando el inicio sea exitoso.' },
       },
     });
+  }
+
+  private async cleanupInvalidGrantTokens(): Promise<void> {
+    try {
+      const { tokenStore } = this.getGoogleAuth();
+      await tokenStore.delete();
+      this.diagnostics.add('warning', 'Tokens de Google Calendar inválidos eliminados localmente (invalid_grant).');
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.diagnostics.add('warning', `No se pudieron eliminar tokens inválidos: ${detail}`);
+    }
   }
 
   private update(next: DesktopStatusSnapshot): void {

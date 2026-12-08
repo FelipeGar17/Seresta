@@ -36,6 +36,9 @@ const createDatabase = () => {
             expires_at: row.expires_at,
           } as T;
         },
+        async all<T>() {
+          throw new Error('Unexpected D1 list in last-business test');
+        },
         async run() {
           if (
             query.startsWith(

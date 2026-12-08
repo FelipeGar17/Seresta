@@ -9,6 +9,7 @@ import {
   createAuthenticatedGoogleCalendarClient,
   resolveGoogleCalendarAuthPaths,
   type GoogleCalendarAuthPaths,
+  type GoogleCalendarAuthClientOptions,
 } from './google-calendar-auth.js';
 
 export interface CalendarBusyInterval {
@@ -212,9 +213,9 @@ const toCalendarEvent = (event: calendar_v3.Schema$Event): CalendarEvent => ({
 });
 
 const createGoogleCalendarApi = async (
-  authPaths: GoogleCalendarAuthPaths = resolveGoogleCalendarAuthPaths(),
+  authOptions: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions = resolveGoogleCalendarAuthPaths(),
 ): Promise<GoogleCalendarApi> => {
-  const auth = await createAuthenticatedGoogleCalendarClient(authPaths);
+  const auth = await createAuthenticatedGoogleCalendarClient(authOptions);
   const calendar = google.calendar({ version: 'v3', auth });
 
   return {
@@ -345,9 +346,9 @@ export class GoogleCalendarConnector implements ReservationCalendar {
   constructor(private readonly api: GoogleCalendarApi) {}
 
   static async create(
-    authPaths: GoogleCalendarAuthPaths = resolveGoogleCalendarAuthPaths(),
+    authOptions: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions = resolveGoogleCalendarAuthPaths(),
   ): Promise<GoogleCalendarConnector> {
-    return new GoogleCalendarConnector(await createGoogleCalendarApi(authPaths));
+    return new GoogleCalendarConnector(await createGoogleCalendarApi(authOptions));
   }
 
   async listBusyAppointments(

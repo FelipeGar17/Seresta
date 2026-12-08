@@ -82,6 +82,9 @@ const makeDatabase = () => {
         async first<T>() {
           throw new Error('Unexpected D1 read in webhook-only test');
         },
+        async all<T>() {
+          throw new Error('Unexpected D1 list in webhook-only test');
+        },
       };
     },
   };

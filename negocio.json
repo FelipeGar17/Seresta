@@ -10,16 +10,64 @@
       "nombre": "Cristian",
       "activo": true,
       "calendarId": "e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a@group.calendar.google.com",
-      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a%40group.calendar.google.com"
+      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a%40group.calendar.google.com",
+      "horariosAtencion": {
+        "monday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
+        "tuesday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
+        "wednesday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
+        "thursday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
+        "friday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
+        "saturday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ]
+      }
     },
     {
       "id": "David",
       "nombre": "David",
       "activo": true,
       "horariosAtencion": {
+        "monday": [
+          {
+            "abreA": "09:00",
+            "cierraA": "19:00"
+          }
+        ],
         "tuesday": [
           {
             "abreA": "07:00",
+            "cierraA": "12:00"
+          },
+          {
+            "abreA": "14:00",
             "cierraA": "18:00"
           }
         ]

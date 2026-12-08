@@ -33,7 +33,7 @@ export type BusinessResolution =
   | { kind: 'invalid-routing-code' }
   | { kind: 'not-found' };
 
-const normalize = (value: string): string =>
+export const normalizeBusinessText = (value: string): string =>
   value
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
@@ -68,11 +68,13 @@ const findNameMatches = (
   text: string,
   businesses: BusinessDirectoryEntry[],
 ): BusinessDirectoryEntry[] => {
-  const normalizedText = ` ${normalize(text)} `;
+  const normalizedText = ` ${normalizeBusinessText(text)} `;
   return businesses.filter(
     (entry) =>
       entry.active &&
-      normalizedText.includes(` ${normalize(entry.business.name)} `),
+      normalizedText.includes(
+        ` ${normalizeBusinessText(entry.business.name)} `,
+      ),
   );
 };
 
@@ -80,9 +82,9 @@ const findSingleCityMatch = (
   text: string,
   matches: BusinessDirectoryEntry[],
 ): BusinessDirectoryEntry | undefined => {
-  const normalizedText = normalize(text);
+  const normalizedText = normalizeBusinessText(text);
   const cityMatches = matches.filter((entry) =>
-    normalizedText.includes(normalize(entry.city)),
+    normalizedText.includes(normalizeBusinessText(entry.city)),
   );
   return cityMatches.length === 1 ? cityMatches[0] : undefined;
 };

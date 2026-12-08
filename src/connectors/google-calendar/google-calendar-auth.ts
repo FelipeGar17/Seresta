@@ -9,6 +9,12 @@ export interface GoogleCalendarAuthPaths {
   tokenPath: string;
 }
 
+export interface GoogleCalendarTokenStore {
+  load(): Promise<Auth.Credentials | null>;
+  save(tokens: Auth.Credentials): Promise<void>;
+  delete(): Promise<void>;
+}
+
 const DEFAULT_AUTH_DIR = '.google_auth';
 
 export function resolveGoogleCalendarAuthPaths(
@@ -18,6 +24,22 @@ export function resolveGoogleCalendarAuthPaths(
     authDir,
     clientSecretPath: join(authDir, 'client_secret.json'),
     tokenPath: join(authDir, 'tokens.json'),
+  };
+}
+
+export function createFileGoogleCalendarTokenStore(
+  paths: GoogleCalendarAuthPaths = resolveGoogleCalendarAuthPaths(),
+): GoogleCalendarTokenStore {
+  return {
+    async load() {
+      return loadGoogleCalendarTokens(paths);
+    },
+    async save(tokens) {
+      await saveGoogleCalendarTokens(tokens, paths);
+    },
+    async delete() {
+      await deleteGoogleCalendarTokens(paths);
+    },
   };
 }
 
@@ -60,9 +82,53 @@ export async function saveGoogleCalendarTokens(
   });
 }
 
-export async function createGoogleCalendarOAuthClient(
+export async function deleteGoogleCalendarTokens(
   paths: GoogleCalendarAuthPaths = resolveGoogleCalendarAuthPaths(),
+): Promise<void> {
+  const { unlink } = await import('node:fs/promises');
+  try {
+    await unlink(paths.tokenPath);
+  } catch (error) {
+    if (isMissingFile(error)) return;
+    throw error;
+  }
+}
+
+export function isInvalidGrantError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const message = (error as { message?: unknown }).message;
+  const code = (error as { code?: unknown }).code;
+  const response = (error as { response?: { data?: { error?: unknown } } }).response;
+  const oauthError = response?.data?.error;
+  return (
+    code === 400 && oauthError === 'invalid_grant' ||
+    (typeof message === 'string' && message.toLowerCase().includes('invalid_grant'))
+  );
+}
+
+export interface GoogleCalendarAuthClientOptions {
+  paths?: GoogleCalendarAuthPaths;
+  tokenStore?: GoogleCalendarTokenStore;
+}
+
+function resolveAuthOptions(
+  optionsOrPaths?: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions,
+): { paths: GoogleCalendarAuthPaths; tokenStore: GoogleCalendarTokenStore } {
+  const paths =
+    optionsOrPaths && 'clientSecretPath' in optionsOrPaths
+      ? optionsOrPaths
+      : optionsOrPaths?.paths ?? resolveGoogleCalendarAuthPaths();
+  const tokenStore =
+    optionsOrPaths && 'tokenStore' in optionsOrPaths && optionsOrPaths.tokenStore
+      ? optionsOrPaths.tokenStore
+      : createFileGoogleCalendarTokenStore(paths);
+  return { paths, tokenStore };
+}
+
+export async function createGoogleCalendarOAuthClient(
+  optionsOrPaths: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions = resolveGoogleCalendarAuthPaths(),
 ) {
+  const { paths, tokenStore } = resolveAuthOptions(optionsOrPaths);
   let contents: string;
   try {
     contents = await readFile(paths.clientSecretPath, 'utf8');
@@ -105,10 +171,8 @@ export async function createGoogleCalendarOAuthClient(
     GOOGLE_CALENDAR_REDIRECT_URI,
   );
   client.on('tokens', (newTokens) => {
-    void loadGoogleCalendarTokens(paths)
-      .then((current) =>
-        saveGoogleCalendarTokens({ ...(current ?? {}), ...newTokens }, paths),
-      )
+    void tokenStore.load()
+      .then((current) => tokenStore.save({ ...(current ?? {}), ...newTokens }))
       .catch((error: unknown) => {
         const detail = error instanceof Error ? error.message : String(error);
         console.error(`No se pudieron guardar los tokens renovados: ${detail}`);
@@ -119,16 +183,17 @@ export async function createGoogleCalendarOAuthClient(
 }
 
 export async function createAuthenticatedGoogleCalendarClient(
-  paths: GoogleCalendarAuthPaths = resolveGoogleCalendarAuthPaths(),
+  optionsOrPaths: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions = resolveGoogleCalendarAuthPaths(),
 ) {
-  const tokens = await loadGoogleCalendarTokens(paths);
+  const { paths, tokenStore } = resolveAuthOptions(optionsOrPaths);
+  const tokens = await tokenStore.load();
   if (!tokens) {
     throw new Error(
-      `No hay tokens OAuth de Google Calendar en ${paths.authDir}. Ejecuta npm run calendar:auth.`,
+      `No hay tokens OAuth de Google Calendar en ${paths.authDir}. Ejecuta npm run calendar:auth o conecta Google desde la app.`,
     );
   }
 
-  const auth = await createGoogleCalendarOAuthClient(paths);
+  const auth = await createGoogleCalendarOAuthClient({ paths, tokenStore });
   auth.setCredentials(tokens);
   return auth;
 }

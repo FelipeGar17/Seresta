@@ -203,6 +203,17 @@ Invariantes que no se deben romper:
 
 ## Arquitectura y rutas útiles
 
+### Fronteras de módulos y propiedad por agente
+
+| Agente / Línea | Propiedad exclusiva (puede editar) | Prohibido modificar |
+|---|---|---|
+| **Núcleo Conversacional** | `src/core/` (excepto los 5 adaptadores `sqlite-*` heredados), `tests/core/`, `docs/PLAN_nucelo-conversacional.md`, `docs/nucleo-conversacional/` | `src/desktop/`, `src/runtime/`, `src/connectors/`, `spikes/`, `tests/desktop/`, `tests/runtime/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_*.md` |
+| **Seresta Local (CLI + Electron)** | `src/index.ts`, `src/runtime/`, `src/desktop/`, `src/console/`, `src/connectors/whatsapp/whatsapp-web-connector.ts`, `src/connectors/google-calendar/`, `src/core/**/sqlite-*.ts` (adaptadores heredados de Local), `scripts/`, `tests/desktop/`, `tests/runtime/`, `tests/connectors/`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`, `docs/local-desktop/` | `src/core/nlp/`, `src/core/conversation/` (salvo `sqlite-store.ts`), `spikes/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` |
+| **Seresta Intermediario (SaaS / Cloudflare)** | `spikes/cloudflare-viability/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` (y futura composición `apps/intermediario/` al iniciar Fase 2) | `src/core/`, `src/desktop/`, `src/runtime/`, `src/index.ts`, `src/connectors/whatsapp/whatsapp-web-connector.ts`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md` |
+| **Zona compartida (coordinar antes de editar)** | `src/core/types.ts`, `src/config/load-config.ts`, `src/connectors/whatsapp/whatsapp-connector.ts`, `package.json`, `AGENTS.md`, `README.md` | No cambiar contratos compartidos sin coordinar y validar regresión en las líneas afectadas |
+
+`tests/architecture/module-boundaries.test.ts` verifica automáticamente estas fronteras de importación dentro de `npm test`. **Etapa 2 planificada:** tras un commit estable del árbol y antes de iniciar la Fase 2 de Seresta Intermediario, separar físicamente el repositorio en `packages/core/` (100 % puro, moviendo fuera los 5 adaptadores `sqlite-*`), `apps/local/` y `apps/intermediario/`.
+
 - `src/core/types.ts`: contratos compartidos.
 - `src/core/nlp/`: normalización, análisis, intenciones, extracción de datos,
   fechas y resolución de servicios. `message-analysis.ts` aplica la corrección

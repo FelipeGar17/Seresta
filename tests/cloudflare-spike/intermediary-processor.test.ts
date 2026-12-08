@@ -5,10 +5,17 @@ import { MemoryConversationStore } from '../../src/core/conversation/memory-stor
 import { MemoryReservationCalendar } from '../../src/core/reservations/memory-reservation-calendar.js';
 import { MemoryReservationRepository } from '../../src/core/reservations/memory-reservation-repository.js';
 import { rememberConfirmedBusiness } from '../../spikes/cloudflare-viability/src/business-resolver.js';
+import type { BusinessDirectoryPort } from '../../spikes/cloudflare-viability/src/business-directory-store.js';
 import {
   IntermediaryMessageProcessor,
   type LastBusinessMemoryPort,
 } from '../../spikes/cloudflare-viability/src/intermediary-processor.js';
+import {
+  BUSINESS_SELECTION_TTL_MS,
+  type BusinessSelectionRecord,
+  type BusinessSelectionState,
+  type BusinessSelectionStorePort,
+} from '../../spikes/cloudflare-viability/src/business-selection-store.js';
 import { parseWebhookEvents } from '../../spikes/cloudflare-viability/src/webhook-events.js';
 import type { NormalizedTextMessage } from '../../spikes/cloudflare-viability/src/webhook-events.js';
 import { withDefaultBarber } from '../core/conversation/barber-test-config.js';
@@ -71,6 +78,41 @@ class MemoryLastBusinessMemory implements LastBusinessMemoryPort {
   }
 }
 
+class MemoryBusinessSelectionStore implements BusinessSelectionStorePort {
+  readonly records = new Map<string, BusinessSelectionRecord>();
+
+  async get(customerKey: string, now: Date) {
+    const record = this.records.get(customerKey);
+    return record && record.expiresAt > now ? record : undefined;
+  }
+
+  async save(
+    customerKey: string,
+    state: BusinessSelectionState,
+    now: Date,
+  ): Promise<void> {
+    this.records.set(customerKey, {
+      state,
+      expiresAt: new Date(now.getTime() + BUSINESS_SELECTION_TTL_MS),
+    });
+  }
+
+  async delete(customerKey: string): Promise<void> {
+    this.records.delete(customerKey);
+  }
+
+  async deleteExpired(now: Date): Promise<number> {
+    let deleted = 0;
+    for (const [customerKey, record] of this.records) {
+      if (record.expiresAt <= now) {
+        this.records.delete(customerKey);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+}
+
 const makeMessage = (
   id: string,
   body: string,
@@ -84,6 +126,7 @@ const makeMessage = (
 
 const makeProcessor = (lastBusinessMemory: MemoryLastBusinessMemory) => {
   const reservations = new MemoryReservationRepository();
+  const selections = new MemoryBusinessSelectionStore();
   const coordinator = new ConversationCoordinator(
     new MemoryConversationStore(),
     {
@@ -93,13 +136,20 @@ const makeProcessor = (lastBusinessMemory: MemoryLastBusinessMemory) => {
       calendar: new MemoryReservationCalendar(),
     },
   );
+  const directory: BusinessDirectoryPort = {
+    async listActive() {
+      return DIRECTORY;
+    },
+  };
   return {
     processor: new IntermediaryMessageProcessor(
-      DIRECTORY,
+      directory,
       coordinator,
       lastBusinessMemory,
+      selections,
     ),
     reservations,
+    selections,
   };
 };
 
@@ -218,9 +268,14 @@ describe('Intermediary synthetic processor', () => {
       },
     };
     const processor = new IntermediaryMessageProcessor(
-      DIRECTORY,
+      {
+        async listActive() {
+          return DIRECTORY;
+        },
+      },
       coordinator,
       memory,
+      new MemoryBusinessSelectionStore(),
     );
 
     const outcome = await processor.handle(
@@ -228,8 +283,9 @@ describe('Intermediary synthetic processor', () => {
       CUSTOMER_KEY,
     );
 
-    expect(outcome).toEqual({
-      kind: 'local-selection-required',
+    expect(outcome).toMatchObject({
+      kind: 'selection-required',
+      text: '¿Quieres continuar con Barbería de prueba, en Bogotá? Responde “sí” o “no”.',
       resolution: {
         kind: 'confirmation-required',
         business: BUSINESS,
@@ -245,36 +301,42 @@ describe('Intermediary synthetic processor', () => {
         throw new Error('An ambiguous local must not reach the core');
       },
     };
-    const processor = new IntermediaryMessageProcessor(
-      [
-        ...DIRECTORY,
-        {
-          business: parseBusinessConfig({
-            businessId: 'second-business',
-            nombre: 'Barbería de prueba',
-            zonaHoraria: 'America/Bogota',
-            whatsappNumero: '+573000000000',
-            calendarId: 'second-calendar',
-            servicios: [
-              {
-                id: 'second-service',
-                nombre: 'Corte',
-                precio: 0,
-                duracionMinutos: 30,
-                activo: true,
-              },
-            ],
-            horariosAtencion: {
-              monday: [{ abreA: '08:00', cierraA: '18:00' }],
+    const businesses = [
+      ...DIRECTORY,
+      {
+        business: parseBusinessConfig({
+          businessId: 'second-business',
+          nombre: 'Barbería de prueba',
+          zonaHoraria: 'America/Bogota',
+          whatsappNumero: '+573000000000',
+          calendarId: 'second-calendar',
+          servicios: [
+            {
+              id: 'second-service',
+              nombre: 'Corte',
+              precio: 0,
+              duracionMinutos: 30,
+              activo: true,
             },
-          }),
-          routingCode: 'SECOND-LOCAL',
-          city: 'Medellín',
-          active: true,
+          ],
+          horariosAtencion: {
+            monday: [{ abreA: '08:00', cierraA: '18:00' }],
+          },
+        }),
+        routingCode: 'SECOND-LOCAL',
+        city: 'Medellín',
+        active: true,
+      },
+    ];
+    const processor = new IntermediaryMessageProcessor(
+      {
+        async listActive() {
+          return businesses;
         },
-      ],
+      },
       coordinator,
       memory,
+      new MemoryBusinessSelectionStore(),
     );
 
     const outcome = await processor.handle(
@@ -282,7 +344,125 @@ describe('Intermediary synthetic processor', () => {
       CUSTOMER_KEY,
     );
 
-    expect(outcome.kind).toBe('local-selection-required');
+    expect(outcome.kind).toBe('selection-required');
     expect(memory.records.size).toBe(0);
+  });
+
+  it('resolves a duplicate local name by city, then requires explicit confirmation', async () => {
+    const memory = new MemoryLastBusinessMemory();
+    const reservations = new MemoryReservationRepository();
+    const selections = new MemoryBusinessSelectionStore();
+    const businesses = [
+      ...DIRECTORY,
+      {
+        business: parseBusinessConfig({
+          businessId: 'second-business',
+          nombre: 'Barbería de prueba',
+          zonaHoraria: 'America/Bogota',
+          whatsappNumero: '+573000000000',
+          calendarId: 'second-calendar',
+          servicios: [
+            {
+              id: 'second-service',
+              nombre: 'Corte',
+              precio: 0,
+              duracionMinutos: 30,
+              activo: true,
+            },
+          ],
+          horariosAtencion: {
+            monday: [{ abreA: '08:00', cierraA: '18:00' }],
+          },
+        }),
+        routingCode: 'SECOND-LOCAL',
+        city: 'Medellín',
+        active: true,
+      },
+    ];
+    const coordinator = new ConversationCoordinator(
+      new MemoryConversationStore(),
+      {
+        now: () => NOW,
+        idFactory: () => 'synthetic-conversation',
+        reservations,
+        calendar: new MemoryReservationCalendar(),
+      },
+    );
+    const processor = new IntermediaryMessageProcessor(
+      { async listActive() { return businesses; } },
+      coordinator,
+      memory,
+      selections,
+    );
+
+    const choices = await processor.handle(
+      makeMessage('message-ambiguous', 'Quiero agendar en Barbería de prueba'),
+      CUSTOMER_KEY,
+    );
+    expect(choices.kind).toBe('selection-required');
+    if (choices.kind !== 'selection-required') {
+      throw new Error('Expected city selection prompt');
+    }
+    expect(choices.text).toContain('Bogotá, Medellín');
+    expect(selections.records.get(CUSTOMER_KEY)?.state).toEqual({
+      kind: 'choose-city',
+      businessIds: ['synthetic-business', 'second-business'],
+    });
+
+    const city = await processor.handle(
+      makeMessage('message-city', 'Medellín', 1),
+      CUSTOMER_KEY,
+    );
+    expect(city.kind).toBe('selection-required');
+    if (city.kind !== 'selection-required') {
+      throw new Error('Expected local confirmation prompt');
+    }
+    expect(city.text).toContain('Barbería de prueba, en Medellín');
+    expect(selections.records.get(CUSTOMER_KEY)?.state).toEqual({
+      kind: 'confirm',
+      businessId: 'second-business',
+    });
+
+    const confirmation = await processor.handle(
+      makeMessage('message-confirm', 'sí', 2),
+      CUSTOMER_KEY,
+    );
+    expect(confirmation.kind).toBe('selection-required');
+    expect(selections.records.get(CUSTOMER_KEY)?.state).toEqual({
+      kind: 'active',
+      businessId: 'second-business',
+    });
+
+    const request = await processor.handle(
+      makeMessage('message-request', 'Quiero consultar servicios', 3),
+      CUSTOMER_KEY,
+    );
+    expect(request.kind).toBe('conversation');
+    if (request.kind !== 'conversation') {
+      throw new Error('Expected confirmed local to route into conversation');
+    }
+    expect(request.businessId).toBe('second-business');
+    expect(request.turn.conversation.businessId).toBe('second-business');
+  });
+
+  it('does not route after a customer declines a local confirmation', async () => {
+    const memory = new MemoryLastBusinessMemory();
+    memory.records.set(
+      CUSTOMER_KEY,
+      rememberConfirmedBusiness('synthetic-business', NOW),
+    );
+    const { processor, selections } = makeProcessor(memory);
+
+    const prompt = await processor.handle(
+      makeMessage('message-no-local', 'Quiero agendar'),
+      CUSTOMER_KEY,
+    );
+    expect(prompt.kind).toBe('selection-required');
+    await processor.handle(
+      makeMessage('message-decline', 'no', 1),
+      CUSTOMER_KEY,
+    );
+    expect(selections.records.has(CUSTOMER_KEY)).toBe(false);
+    expect(memory.savedBusinessIds).toEqual([]);
   });
 });

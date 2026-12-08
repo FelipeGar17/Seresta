@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "build:desktop": "tsc && node scripts/copy-desktop-assets.mjs",
+    "build:desktop": "tsc && tsc -p src/desktop/renderer/tsconfig.json && node scripts/build-desktop-renderer.mjs",
     "start": "npm run build && node dist/src/index.js",
     "desktop:rebuild:native": "electron-rebuild -f -w better-sqlite3",
     "desktop:dev": "npm run build:desktop && node scripts/desktop-dev.mjs",
@@ -32,15 +32,20 @@
     "@types/qrcode": "^1.5.6",
     "@types/qrcode-terminal": "^0.12.2",
     "electron": "^45.3.2",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
   },
   "dependencies": {
+    "@tabler/icons-preact": "^3.55.0",
     "better-sqlite3": "^13.1.1",
     "googleapis": "^185.0.0",
+    "notyf": "^3.10.0",
+    "preact": "^11.3.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
+    "sweetalert2": "^11.26.26",
     "whatsapp-web.js": "^1.34.7"
   }
 }

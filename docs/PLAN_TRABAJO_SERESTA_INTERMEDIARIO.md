@@ -1,9 +1,9 @@
 # Plan de trabajo: Seresta Intermediario
 
-**Estado:** alcance de producto acordado en lo principal; hoja de ruta ágil
-lista para iniciar decisiones bloqueantes y prueba técnica. Cloudflare se
-probará primero, pero no se ha elegido alojamiento de producción.  
-**Última actualización:** 8 de noviembre de 2026  
+**Estado:** Fase 1 en progreso. El spike Cloudflare y el procesamiento
+sintético avanzan; no hay una integración de producto lista para clientes ni
+una decisión de alojamiento de producción.
+**Última actualización:** 7 de diciembre de 2026
 **Alcance:** producto 2 de Seresta. Este documento registra decisiones de
 producto, dependencias, entregables y criterios de aceptación. El trabajo se
 implementará y aceptará fase por fase; la arquitectura de producción sigue
@@ -1220,15 +1220,16 @@ producción estén en dominios verificados que controle el producto.
   Una fixture parseada desde el payload del webhook también llega al
   coordinador con el código retirado del texto. 28 pruebas focalizadas pasan;
   build pasa.
-- **Siguiente en Fase 1:** decidir y documentar la política de bandeja durable
-  antes de persistir contenido real en Cloudflare D1. El usuario eligió
-  **solo pruebas sintéticas**: no guardar texto ni identificador de contacto
-  real en D1; la memoria del local solo guardará la clave HMAC seudonimizada.
-  Siguiente: conectar un directorio durable de locales y completar las
-  respuestas de selección del procesador sintético, sin usar la composición
-  Local. Cualquier migración o despliegue remoto requiere autorización
-  explícita. El Worker de
-  expiración/outbox continúa siendo solo local.
+- **Política de pruebas vigente:** usar solo datos sintéticos; no guardar texto
+  ni identificadores de contacto reales en D1. La memoria del local y el estado
+  de selección usan claves HMAC seudonimizadas. El directorio local puede
+  contener únicamente configuración sintética durante este spike. Cualquier
+  migración remota, despliegue o integración real requiere autorización
+  explícita.
+- **Siguiente en Fase 1:** el directorio durable y las respuestas sintéticas
+  para ciudad/confirmación se implementaron el 7/dic; ver el registro de
+  avance. La integración con el Worker desplegado sigue pendiente. Acordar qué
+  prototipo UX validar antes de añadir botones/Flows o envío real.
 - La prueba manual OAuth de Google ya terminó con éxito el 11/nov: calendario
   temporal creado/leído/eliminado, refresh validado/revocado y ningún token
   persistido. No repetirla ni usar Google real en validaciones automáticas.
@@ -1252,6 +1253,62 @@ producción estén en dominios verificados que controle el producto.
 - Antes de editar mañana, revisar el estado del árbol; hay cambios de
   Seresta Local/Electron en paralelo y no deben revertirse ni sobrescribirse.
 
+### Registro de avance — 7 de diciembre de 2026
+
+- Se agregó la migración `0003_business_directory_and_selection.sql` para un
+  directorio D1 de locales y un estado temporal de selección por cliente. Se
+  aplicó exclusivamente al D1 **local** con Wrangler; no se modificó la D1
+  remota ni se desplegó el Worker.
+- `D1BusinessDirectoryStore` lista locales activos y persiste configuración
+  mediante un codec inyectado. La prueba usa solo configuraciones sintéticas;
+  la composición del Worker aún no proporciona ese codec ni conecta el store.
+- El procesador sintético ahora pregunta la ciudad cuando hay nombres
+  repetidos, exige confirmación explícita antes de asociar el flujo y conserva
+  el local confirmado por diez minutos para enrutar el siguiente mensaje al
+  núcleo. El estado guarda solo la clave HMAC y los IDs de locales; no almacena
+  el mensaje ni el identificador original del remitente. Si ciudad y nombre no
+  bastan para distinguir locales, pide usar el enlace específico.
+- Pruebas focalizadas del spike: 23/23; `npm run build` pasó. La suite completa
+  resultó en 937/938: falló una expectativa de texto en
+  `coordinator-entry-experience.test.ts`, que no coincide con la respuesta
+  actual modificada en el árbol compartido; no se alteraron esos archivos.
+  `git diff --check` pasó con avisos de conversión LF/CRLF en cambios ajenos.
+- No se usaron Meta, WhatsApp ni Google. El Worker de staging sigue sin
+  resolver locales, ejecutar el coordinador o enviar respuestas. La Fase 1
+  continúa abierta.
+- **Pipeline sintético local:** `runSyntheticWebhookPipeline` conecta el parser
+  de payloads con el procesador, genera la clave HMAC y captura respuestas en
+  memoria. La prueba atraviesa selección ambigua → ciudad → confirmación →
+  enrutamiento al coordinador con estado de selección en D1 local; no llama al
+  endpoint HTTP, no verifica firma ni deduplica IDs, y no envía mensajes.
+  Validación de esta integración: 4/4 pruebas focalizadas y build pasan. Sigue
+  sin estar conectada al Worker de staging.
+
+### Seguimiento de Fase 0 — 8 de diciembre de 2026
+
+La Fase 0 todavía no se considera cerrada. La revisión del plan identificó
+estos pendientes de aceptación:
+
+1. Actualizar la línea base del árbol actual con `npm test`,
+   `npm run build` y `git diff --check`, registrando resultados y separando
+   fallos previos. La cifra de 824 pruebas es histórica; la última suite
+   completa registrada fue 937/938. Las 4/4 pruebas focalizadas y el build
+   recientes no sustituyen esta comprobación completa.
+2. Trazar UC-01…UC-14 como historias con criterios de aceptación y vincular
+   cada criterio al método de verificación correspondiente (prueba automática,
+   contrato, integración o manual). El plan contiene casos y criterios, pero
+   falta dejar explícita esta matriz.
+3. Organizar las decisiones como `decidido / por resolver / gate de piloto` y
+   asignar cada pendiente a una fase o diferirlo expresamente. No hace falta
+   resolver ahora todas las políticas que solo bloquean fases posteriores.
+4. Obtener la aceptación del Product Owner sobre el orden del backlog.
+
+No se requiere conectar el Worker ni realizar pruebas con Meta o Google para
+cerrar la Fase 0; esas comprobaciones corresponden a la Fase 1. Próximo paso:
+actualizar la línea base y luego completar la trazabilidad y la matriz para
+revisión del Product Owner. Esta sesión no ejecutó la suite completa ni cambió
+la integración del Worker.
+
 ### Coordinación y prevenciones (orquestador)
 
 - **Contrato multi-barbero ya avanzado en núcleo y config:** el agente del
@@ -1263,9 +1320,26 @@ producción estén en dominios verificados que controle el producto.
   `src/runtime/` ni `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`; revisar
   `git status --short` antes de editar. Ante el timeout intermitente conocido de
   `coordinator.test.ts`, validar con `npx vitest run --maxWorkers=4`.
+- **Fronteras verificadas (Etapa 1 / Etapa 2):** la matriz de propiedad por
+  agente está en `AGENTS.md` y las fronteras de importación se validan
+  automáticamente con `tests/architecture/module-boundaries.test.ts` en
+  `npm test`. Como paso previo al inicio de la **Fase 2** (tras un commit
+  estable del árbol), se evaluará/ejecutará la **Etapa 2**: separación física
+  en monorepo (`packages/core/` puro sin los 5 adaptadores SQLite, `apps/local/`
+  y `apps/intermediario/`).
 - **Límites de Fase 1 vigentes:** mantener pruebas estrictamente sintéticas sin
   PII ni texto real en D1 hasta acordar la política de bandeja durable; toda
   migración o despliegue remoto requiere autorización explícita.
+- **Política de baja/eliminación de trabajador y calendario (aprobada por el PO):**
+  nunca eliminar un calendario de Google de forma automática. Al **desactivar
+  (archivar)** un trabajador, conservar su calendario, eventos y referencia
+  para mantener cancelaciones vigentes e historial (opcionalmente ofrecer revocar
+  su permiso compartido ACL si aplica). Para **eliminar permanentemente**,
+  exigir primero resolver citas futuras confirmadas y, si no quedan, presentar
+  una opción explícita **desmarcada por defecto** para que el dueño decida si
+  conserva el calendario (recomendado) o lo elimina definitivamente en Google
+  Calendar con advertencia de irreversibilidad; preservar referencias
+  históricas sin cascadas destructivas.
 
 ### Decisiones y dependencias pendientes
 

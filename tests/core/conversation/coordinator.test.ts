@@ -1177,7 +1177,7 @@ describe('ConversationCoordinator', () => {
     );
     expect(rejected.conversation.state).toBe('collecting-time');
     expect(rejected.nextField).toBe('requestedTime');
-    expect(rejected.reply).toMatch(/no cabe en el horario de atención/i);
+    expect(rejected.reply).toMatch(/fuera del horario de atención/i);
     expect(rejected.conversation.data).toEqual({
       barberId: 'barber-default',
       serviceId: 'cut-1',
@@ -1246,7 +1246,7 @@ describe('ConversationCoordinator', () => {
     });
   });
 
-  it('rechaza un servicio que no cabe en el horario y conserva la solicitud', async () => {
+  it('rechaza un servicio fuera del horario y conserva la solicitud', async () => {
     const { coordinator, input } = setup(businessWithDuration(75));
 
     const result = await coordinator.handleMessage(
@@ -1255,7 +1255,7 @@ describe('ConversationCoordinator', () => {
 
     expect(result.conversation.state).toBe('collecting-time');
     expect(result.nextField).toBe('requestedTime');
-    expect(result.reply).toMatch(/no cabe en el horario/i);
+    expect(result.reply).toMatch(/fuera del horario de atención/i);
     expect(result.reply).toMatch(/75 minutos/i);
     expect(result.conversation.data).toEqual({
       barberId: 'barber-default',

@@ -15,6 +15,9 @@ const IPC_CHANNELS = {
   configValidate: 'config:validate',
   configSave: 'config:save',
   configEnsureBarberCalendars: 'config:ensure-barber-calendars',
+  googleConnect: 'google:connect',
+  googleDisconnect: 'google:disconnect',
+  googleGetAuthStatus: 'google:get-auth-status',
 };
 
 contextBridge.exposeInMainWorld('seresta', {
@@ -30,6 +33,9 @@ contextBridge.exposeInMainWorld('seresta', {
   validateConfig: (input) => ipcRenderer.invoke(IPC_CHANNELS.configValidate, input),
   saveConfig: (input) => ipcRenderer.invoke(IPC_CHANNELS.configSave, input),
   ensureBarberCalendars: () => ipcRenderer.invoke(IPC_CHANNELS.configEnsureBarberCalendars),
+  connectGoogle: () => ipcRenderer.invoke(IPC_CHANNELS.googleConnect),
+  disconnectGoogle: () => ipcRenderer.invoke(IPC_CHANNELS.googleDisconnect),
+  getGoogleAuthStatus: () => ipcRenderer.invoke(IPC_CHANNELS.googleGetAuthStatus),
   onStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on(IPC_CHANNELS.runtimeStatus, listener);

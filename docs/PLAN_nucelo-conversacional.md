@@ -10,7 +10,7 @@ el comportamiento implementado y actualizar esta guía si el cambio lo modifica.
 Se limita a `src/core/`; no describe los planes ni la composición de productos
 Local o Intermediario.
 
-## Estado actualizado — 06/12/2026
+## Estado actualizado — 08/12/2026
 
 - Se completó la **auditoría end-to-end de multi-barbero (`barberId`)** en el
   núcleo conversacional:
@@ -35,9 +35,18 @@ Local o Intermediario.
     calendario, aislamiento entre barberos vs. bloqueo conservador de citas
     legadas sin `barberId`, y cancelación de barberos archivados y citas
     legadas.
-- Validación actual: **926/926 pruebas pasan** (`npx vitest run --maxWorkers=4`),
-  `npm run build` y `git diff --check` pasan. No se conectaron WhatsApp ni
-  Google Calendar reales.
+- **Actualización 07/12/2026 (orquestador):** se alineó la expectativa de texto
+  en `tests/core/conversation/coordinator-entry-experience.test.ts` con el
+  mensaje de rechazo `outside-hours` vigente en
+  `src/core/conversation/booking-replies.ts`.
+- **Diagnóstico de prueba real en WhatsApp (06–08/12/2026):** se analizó una
+  conversación real con el negocio configurado solo en horario matutino
+  (`09:00–12:00`) donde el cliente pidió `3pm`, `8am`, `9:00` y `Tarde`. Se
+  identificaron tres fricciones del núcleo conversacional y se acordó con el
+  usuario el diseño exacto para implementar en la próxima sesión (ver abajo).
+- Validación actual: **62/62 archivos, 942/942 pruebas pasan**
+  (`npx vitest run --maxWorkers=4`), `npm run build` y `git diff --check`
+  pasan. No se conectaron WhatsApp ni Google Calendar reales.
 - Integración de configuración y contrato base (14–17/11/2026):
   - `ReservationData` y `Reservation` conservan `barberId`; las reservas de
     barberos distintos pueden ocupar la misma hora y las legadas sin `barberId`
@@ -45,13 +54,34 @@ Local o Intermediario.
   - `src/config/load-config.ts` ya parsea y valida `serviceIds`,
     `businessHours` (`horariosAtencion`) y `closures` (`cierres`) opcionales
     por barbero, y `barber-policy.ts` combina cierres generales y por barbero.
-  - `negocio.json` define a Cristian y Pedro (calendarios individuales
-    pendientes en el frente Local).
-- **Próxima sesión:**
-  1. **Prioridad siguiente:** plantear y comparar opciones para agilizar
-     **pagos por internet** en Seresta (solo análisis y comparación; aún no se
-     ha elegido proveedor ni se debe implementar un flujo de cobro hasta
-     acordar el alcance y las reglas del producto).
+- **Próxima sesión (acordado para mañana):**
+  1. **Prioridad 1 (inmediata) — Mejoras de horario y horas ambiguas tras prueba real:**
+     - **Distinción precisa en `outside-hours` (`booking-replies.ts` / `business-hours-validator.ts`):**
+       indicar que el servicio «no cabe / terminaría después del cierre»
+       **únicamente** cuando la hora de inicio sí cae dentro de un tramo abierto
+       (p. ej. `11:45 a. m.` cerrando a las `12:00`), y decir claramente que la
+       hora está fuera del horario de atención (p. ej. «Las 8:00 a. m. están
+       fuera del horario de atención») cuando cae antes de abrir o después de
+       cerrar, sin culpar a la duración del servicio.
+     - **Eliminar ejemplo contradictorio y sugerir cupos reales (`booking-replies.ts` / `booking-flow.ts`):**
+       no mostrar `Ej.: 3 pm o 15:00` debajo de un rechazo que ya informó el
+       tramo del día (p. ej. `09:00–12:00`); cuando ya se conocen barbero,
+       servicio y fecha, proponer hasta 3 horarios libres reales dentro del
+       horario de ese día.
+     - **Opción A acordada para horas sin `am/pm` (`booking-flow.ts` / `availability-inquiry-flow.ts` / `booking-replies.ts`):**
+       si al recibir `ambiguousTime` (p. ej. `9:00`) ya se conocen el barbero y
+       la fecha, y **solo una** de las dos interpretaciones (`09:00` vs.
+       `21:00`) cae dentro de los tramos de atención del barbero ese día,
+       resolverla automáticamente sin repreguntar; pedir aclaración solo si
+       ambas interpretaciones fueran posibles en el horario (o si aún falta
+       fecha/barbero), usando «¿de la mañana o de la noche?» para horas `7–11`.
+     - **Regresiones:** cubrir estos casos en `tests/core/conversation/`
+       (`coordinator-ambiguous-time.test.ts`, `booking-replies.test.ts` y
+       pruebas del coordinador) y actualizar expectativas de texto afectadas.
+  2. **Prioridad 2 (después de cerrar Prioridad 1):** plantear y comparar
+     opciones para agilizar **pagos por internet** en Seresta (solo análisis y
+     comparación; aún no se ha elegido proveedor ni se debe implementar un flujo
+     de cobro hasta acordar el alcance y las reglas del producto).
 
 ### Prevenciones de coordinación
 
@@ -65,6 +95,9 @@ Local o Intermediario.
   regresión.
 - Mantener `docs/nucleo-conversacional/guia-tecnica.md` alineada si cambian
   contratos o responsabilidades.
+- Las fronteras de propiedad por agente están definidas en `AGENTS.md` y se
+  verifican automáticamente dentro de `npm test` mediante
+  `tests/architecture/module-boundaries.test.ts`.
 
 ## 1. Mapa rápido
 

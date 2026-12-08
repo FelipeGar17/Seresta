@@ -1,4 +1,4 @@
-﻿# Arquitectura (Seresta Local - escritorio)
+# Arquitectura (Seresta Local - escritorio)
 
 ## Capas
 
@@ -27,8 +27,8 @@
 - `src/desktop/main/desktop-runtime-service.ts`: servicio de estado del escritorio (main). Consume eventos del runtime, mantiene snapshot global/por componente, genera QR en memoria (`qr.ts`), gestiona acciones (reintentar, guia de reautorizacion Calendar) y alimenta diagnostico.
 - `src/desktop/main/qr.ts`: conversión string QR -> data URL (sin persistencia/logs).
 - `src/desktop/main/diagnostics.ts`: eventos/instantaneas sanitizadas para visor y exportación (sin datos de clientes/tokens/telefonos).
-- `src/desktop/shared/ipc.ts` + `preload.cjs`: contrato IPC ampliado y API minima segura.
-- `src/desktop/renderer/*`: UI de vinculacion QR, estados/acciones y diagnostico (sin logica de negocio).
+- `src/desktop/shared/ipc.ts` + `preload.cjs`: contrato IPC único y API mínima segura (`window.seresta`).
+- `src/desktop/renderer/*`: UI modular en Preact + TypeScript estricto empaquetada localmente con `esbuild` (`renderer.js` + `renderer.css`, CSP estricta `'self'`, sin lógica de negocio). Organizada en menú lateral de 5 vistas (`DashboardView`, `BarbersView`, `ConnectionsView`, `ConfigView`, `HelpView`), componentes reutilizables (`Sidebar`, `HoursEditor`, `QrBanner`), avisos emergentes (`notify.ts` con Notyf + SweetAlert2) y modelo inmutable tipado (`config-model.ts`). Ver `adr-002-ui-preact-esbuild.md`.
 
 Detalle de archivos: `fase-3-archivos-y-modulos.md`.
 

@@ -311,32 +311,34 @@ const parseHours = (value: unknown): WeeklyBusinessHours => {
   return parseHoursObject(value, 'horariosAtencion');
 };
 
-const parseClosures = (value: unknown): BusinessClosure[] | undefined => {
+const parseClosures = (value: unknown, field = 'cierres'): BusinessClosure[] | undefined => {
   if (value === undefined) return undefined;
-  const closures = requiredArray(value, 'cierres');
+  const closures = requiredArray(value, field);
   const dates = new Set<string>();
 
   return closures.map((entry, index) => {
+    const itemField = `${field}[${index}]`;
     if (!isRecord(entry)) {
-      throw new ConfigurationError(`cierres[${index}]`, 'debe ser un objeto');
+      throw new ConfigurationError(itemField, 'debe ser un objeto');
     }
-    const date = requiredString(entry.fecha ?? entry.date, `cierres[${index}].fecha`);
+    const record = entry as Record<string, unknown>;
+    const date = requiredString(record.fecha ?? record.date, `${itemField}.fecha`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new ConfigurationError(`cierres[${index}].fecha`, 'debe usar el formato YYYY-MM-DD');
+      throw new ConfigurationError(`${itemField}.fecha`, 'debe usar el formato YYYY-MM-DD');
     }
     const parsed = new Date(`${date}T00:00:00.000Z`);
     if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
-      throw new ConfigurationError(`cierres[${index}].fecha`, 'no es una fecha válida');
+      throw new ConfigurationError(`${itemField}.fecha`, 'no es una fecha válida');
     }
     if (dates.has(date)) {
-      throw new ConfigurationError(`cierres[${index}].fecha`, `la fecha "${date}" está duplicada`);
+      throw new ConfigurationError(`${itemField}.fecha`, `la fecha "${date}" está duplicada`);
     }
     dates.add(date);
-    const reason = entry.motivo ?? entry.reason;
+    const reason = record.motivo ?? record.reason;
     if (reason !== undefined && typeof reason !== 'string') {
-      throw new ConfigurationError(`cierres[${index}].motivo`, 'debe ser un texto');
+      throw new ConfigurationError(`${itemField}.motivo`, 'debe ser un texto');
     }
-    return { date, reason: reason?.trim() || undefined };
+    return { date, ...(typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {}) };
   });
 };
 
@@ -404,26 +406,7 @@ const parseBarbers = (
     const businessHours =
       hoursRaw === undefined ? undefined : parseHoursObject(hoursRaw, `${field}.horariosAtencion`);
     const barberClosuresRaw = (entry as Record<string, unknown>).cierres ?? (entry as Record<string, unknown>).closures;
-    const barberClosures =
-      barberClosuresRaw === undefined
-        ? undefined
-        : ((): BusinessClosure[] => {
-            const closures = requiredArray(barberClosuresRaw, `${field}.cierres`);
-            const dates = new Set<string>();
-            return closures.map((c, ci) => {
-              if (!isRecord(c)) throw new ConfigurationError(`${field}.cierres[${ci}]`, 'debe ser un objeto');
-              const date = requiredString((c as any).fecha ?? (c as any).date, `${field}.cierres[${ci}].fecha`);
-              if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-                throw new ConfigurationError(`${field}.cierres[${ci}].fecha`, 'debe usar el formato YYYY-MM-DD');
-              }
-              if (dates.has(date)) {
-                throw new ConfigurationError(`${field}.cierres[${ci}].fecha`, `la fecha "${date}" está duplicada`);
-              }
-              dates.add(date);
-              const reason = (c as any).motivo ?? (c as any).reason;
-              return { date, ...(typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {}) };
-            });
-          })();
+    const barberClosures = parseClosures(barberClosuresRaw, `${field}.cierres`);
 
     return {
       id,

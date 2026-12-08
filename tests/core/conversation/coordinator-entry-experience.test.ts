@@ -219,7 +219,7 @@ describe('coordinador — descansos entre tramos de atención', () => {
     expect(result.nextField).toBe('requestedTime');
     expect(result.conversation.data.requestedTime).toBeUndefined();
     expect(result.conversation.data.startsAt).toBeUndefined();
-    expect(result.reply).toMatch(/no cabe en el horario de atención/i);
+    expect(result.reply).toMatch(/fuera del horario de atención/i);
     expect(result.reply).toMatch(/viernes atendemos de 09:00–12:00 y 14:00–19:00/i);
     expect(result.reply).toMatch(/otra hora dentro de esos tramos/i);
   });

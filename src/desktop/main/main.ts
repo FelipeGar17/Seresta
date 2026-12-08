@@ -39,7 +39,13 @@ process.on('unhandledRejection', (reason) => {
 });
 
 let mainWindow: BrowserWindow | null = null;
-const service = new DesktopRuntimeService();
+const service = new DesktopRuntimeService({
+  openExternal: (url) => shell.openExternal(url),
+  getPaths: () => ({
+    businessConfigPath: process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json',
+    sqliteDatabasePath: process.env.SQLITE_DATABASE_PATH ?? 'data/appointments.sqlite',
+  }),
+});
 
 function getConfigPath(): string {
   return process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json';
@@ -119,6 +125,15 @@ if (!gotLock) {
     ipcMain.handle(IPC_CHANNELS.runtimeGetStatus, async () => service.getStatus());
     ipcMain.handle(IPC_CHANNELS.runtimeRequestReauth, async () => {
       await service.requestCalendarReauth();
+    });
+    ipcMain.handle(IPC_CHANNELS.googleConnect, async () => {
+      await service.connectGoogleCalendar();
+    });
+    ipcMain.handle(IPC_CHANNELS.googleDisconnect, async () => {
+      await service.disconnectGoogleCalendar();
+    });
+    ipcMain.handle(IPC_CHANNELS.googleGetAuthStatus, async () => {
+      return service.getCalendarAuthStatus();
     });
     ipcMain.handle(IPC_CHANNELS.diagnosticsGet, async () => ({
       snapshot: service.getDiagnostics(),

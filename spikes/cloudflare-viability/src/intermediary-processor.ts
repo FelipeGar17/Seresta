@@ -2,10 +2,16 @@ import type { ConversationTurnResult } from '../../../src/core/conversation/coor
 import type { IncomingConversationHandler } from '../../../src/core/messaging/incoming-message-processor.js';
 import type { RememberedBusiness } from './business-resolver.js';
 import {
+  normalizeBusinessText,
   resolveBusiness,
   type BusinessDirectoryEntry,
   type BusinessResolution,
 } from './business-resolver.js';
+import type { BusinessDirectoryPort } from './business-directory-store.js';
+import {
+  type BusinessSelectionState,
+  type BusinessSelectionStorePort,
+} from './business-selection-store.js';
 import { toIncomingConversationMessage } from './webhook-events.js';
 import type { NormalizedTextMessage } from './webhook-events.js';
 
@@ -20,7 +26,8 @@ export interface LastBusinessMemoryPort {
 
 export type IntermediaryMessageOutcome =
   | {
-      kind: 'local-selection-required';
+      kind: 'selection-required';
+      text: string;
       resolution: Exclude<BusinessResolution, { kind: 'resolved' }>;
     }
   | {
@@ -33,11 +40,45 @@ export type IntermediaryMessageOutcome =
         | { status: 'failed'; error: string };
     };
 
+const isAffirmative = (message: string): boolean =>
+  new Set(['si', 'si confirmo', 'confirmo', 'correcto', 'de acuerdo']).has(
+    normalizeBusinessText(message),
+  );
+
+const isNegative = (message: string): boolean =>
+  new Set(['no', 'no confirmo', 'no gracias']).has(
+    normalizeBusinessText(message),
+  );
+
+const isSelectionCancellation = (message: string): boolean =>
+  new Set(['cancelar', 'salir', 'cambiar local']).has(
+    normalizeBusinessText(message),
+  );
+
+const getAvailableCities = (
+  candidates: BusinessDirectoryEntry[],
+): string[] =>
+  [...new Set(candidates.map((candidate) => candidate.city))].sort((a, b) =>
+    a.localeCompare(b, 'es'),
+  );
+
+const citiesReply = (candidates: BusinessDirectoryEntry[]): string =>
+  getAvailableCities(candidates).length === 1
+    ? `Encontré varios locales con ese nombre en ${candidates[0]?.city ?? 'esa ciudad'}. Para no elegir uno incorrecto, abre el enlace específico del local.`
+    : `Encontré varios locales con ese nombre. Indícame en qué ciudad está el que buscas: ${getAvailableCities(candidates).join(', ')}.`;
+
+const confirmReply = (business: BusinessDirectoryEntry): string =>
+  `¿Quieres continuar con ${business.business.name}, en ${business.city}? Responde “sí” o “no”.`;
+
+const noLocalReply =
+  'Para ayudarte, indica el nombre del local o inicia desde el enlace de ese local.';
+
 export class IntermediaryMessageProcessor {
   constructor(
-    private readonly businesses: BusinessDirectoryEntry[],
+    private readonly directory: BusinessDirectoryPort,
     private readonly coordinator: IncomingConversationHandler,
     private readonly lastBusinessMemory: LastBusinessMemoryPort,
+    private readonly selections: BusinessSelectionStorePort,
   ) {}
 
   async handle(
@@ -45,36 +86,284 @@ export class IntermediaryMessageProcessor {
     customerKey: string,
   ): Promise<IntermediaryMessageOutcome> {
     const now = message.receivedAt;
-    let resolution = resolveBusiness({
+    const businesses = await this.directory.listActive();
+    const resolution = resolveBusiness({
       message: message.body,
-      businesses: this.businesses,
+      businesses,
       now,
     });
 
-    if (resolution.kind === 'not-found') {
-      const rememberedBusiness = await this.lastBusinessMemory.get(
+    if (resolution.kind === 'resolved') {
+      return this.routeToBusiness(message, customerKey, resolution.business, businesses);
+    }
+
+    if (resolution.kind !== 'not-found') {
+      return this.promptForResolution(
+        resolution,
         customerKey,
         now,
+        businesses,
       );
-      resolution = resolveBusiness({
+    }
+
+    const selection = await this.selections.get(customerKey, now);
+    if (selection) {
+      const selectedOutcome = await this.handleSelectionReply(
+        message,
+        customerKey,
+        selection.state,
+        businesses,
+      );
+      if (selectedOutcome) return selectedOutcome;
+    }
+
+    const rememberedBusiness = await this.lastBusinessMemory.get(
+      customerKey,
+      now,
+    );
+    if (rememberedBusiness) {
+      const rememberedResolution = resolveBusiness({
         message: message.body,
-        businesses: this.businesses,
+        businesses,
         rememberedBusiness,
         now,
       });
+      if (rememberedResolution.kind === 'resolved') {
+        return this.routeToBusiness(
+          message,
+          customerKey,
+          rememberedResolution.business,
+          businesses,
+        );
+      }
+      if (rememberedResolution.kind !== 'not-found') {
+        return this.promptForResolution(
+          rememberedResolution,
+          customerKey,
+          now,
+          businesses,
+        );
+      }
     }
 
-    if (resolution.kind !== 'resolved') {
-      return { kind: 'local-selection-required', resolution };
+    return {
+      kind: 'selection-required',
+      text: noLocalReply,
+      resolution: { kind: 'not-found' },
+    };
+  }
+
+  private async handleSelectionReply(
+    message: NormalizedTextMessage,
+    customerKey: string,
+    state: BusinessSelectionState,
+    businesses: BusinessDirectoryEntry[],
+  ): Promise<IntermediaryMessageOutcome | undefined> {
+    if (state.kind === 'active') {
+      const selectedBusiness = businesses.find(
+        (entry) => entry.business.businessId === state.businessId,
+      );
+      if (!selectedBusiness) {
+        await this.selections.delete(customerKey);
+        return undefined;
+      }
+      return this.routeToBusiness(
+        message,
+        customerKey,
+        selectedBusiness.business,
+        businesses,
+      );
     }
 
+    if (isSelectionCancellation(message.body)) {
+      await this.selections.delete(customerKey);
+      return {
+        kind: 'selection-required',
+        text: noLocalReply,
+        resolution: { kind: 'not-found' },
+      };
+    }
+
+    if (state.kind === 'confirm') {
+      const selectedBusiness = businesses.find(
+        (entry) => entry.business.businessId === state.businessId,
+      );
+      if (!selectedBusiness) {
+        await this.selections.delete(customerKey);
+        return {
+          kind: 'selection-required',
+          text: noLocalReply,
+          resolution: { kind: 'not-found' },
+        };
+      }
+      if (isNegative(message.body)) {
+        await this.selections.delete(customerKey);
+        return {
+          kind: 'selection-required',
+          text: noLocalReply,
+          resolution: { kind: 'not-found' },
+        };
+      }
+      if (isAffirmative(message.body)) {
+        await this.selections.save(
+          customerKey,
+          { kind: 'active', businessId: state.businessId },
+          message.receivedAt,
+        );
+        return {
+          kind: 'selection-required',
+          text: `Local confirmado. ¿Qué necesitas hacer en ${selectedBusiness.business.name}?`,
+          resolution: {
+            kind: 'confirmation-required',
+            business: selectedBusiness.business,
+            source: 'remembered',
+          },
+        };
+      }
+      return {
+        kind: 'selection-required',
+        text: confirmReply(selectedBusiness),
+        resolution: {
+          kind: 'confirmation-required',
+          business: selectedBusiness.business,
+          source: 'remembered',
+        },
+      };
+    }
+
+    const normalizedMessage = normalizeBusinessText(message.body);
+    const candidates = state.businessIds
+      .map((businessId) =>
+        businesses.find((entry) => entry.business.businessId === businessId),
+      )
+      .filter((entry): entry is BusinessDirectoryEntry => entry !== undefined);
+    const cityMatches = candidates.filter((candidate) =>
+      normalizedMessage.includes(normalizeBusinessText(candidate.city)),
+    );
+
+    if (cityMatches.length === 1) {
+      const selectedBusiness = cityMatches[0];
+      if (!selectedBusiness) return undefined;
+      await this.selections.save(
+        customerKey,
+        { kind: 'confirm', businessId: selectedBusiness.business.businessId },
+        message.receivedAt,
+      );
+      return {
+        kind: 'selection-required',
+        text: confirmReply(selectedBusiness),
+        resolution: {
+          kind: 'confirmation-required',
+          business: selectedBusiness.business,
+          source: 'city-disambiguation',
+        },
+      };
+    }
+
+    if (
+      cityMatches.length > 1 &&
+      getAvailableCities(cityMatches).length === 1
+    ) {
+      await this.selections.delete(customerKey);
+      return {
+        kind: 'selection-required',
+        text: citiesReply(cityMatches),
+        resolution: { kind: 'choose-business', candidates: cityMatches },
+      };
+    }
+
+    return {
+      kind: 'selection-required',
+      text:
+        candidates.length > 0
+          ? citiesReply(candidates)
+          : noLocalReply,
+      resolution:
+        candidates.length > 0
+          ? { kind: 'choose-business', candidates }
+          : { kind: 'not-found' },
+    };
+  }
+
+  private async promptForResolution(
+    resolution: Exclude<BusinessResolution, { kind: 'resolved' }>,
+    customerKey: string,
+    now: Date,
+    businesses: BusinessDirectoryEntry[],
+  ): Promise<IntermediaryMessageOutcome> {
+    let text: string;
+    let state: BusinessSelectionState | undefined;
+
+    switch (resolution.kind) {
+      case 'confirmation-required': {
+        const entry = businesses.find(
+          (candidate) =>
+            candidate.business.businessId === resolution.business.businessId,
+        );
+        if (!entry) {
+          text = noLocalReply;
+          break;
+        }
+        text = confirmReply(entry);
+        state = { kind: 'confirm', businessId: entry.business.businessId };
+        break;
+      }
+      case 'choose-business':
+        text = citiesReply(resolution.candidates);
+        state = {
+          kind: 'choose-city',
+          businessIds: resolution.candidates.map(
+            (candidate) => candidate.business.businessId,
+          ),
+        };
+        break;
+      case 'conflicting-selection':
+        text =
+          'El enlace y el nombre indican locales distintos. Abre el enlace correcto o escribe el nombre del local que buscas.';
+        break;
+      case 'invalid-routing-code':
+        text =
+          'No pude reconocer el enlace del local. Abre el enlace correcto o escribe el nombre del local.';
+        break;
+      case 'not-found':
+        text = noLocalReply;
+        break;
+    }
+
+    if (state) {
+      await this.selections.save(customerKey, state, now);
+    } else {
+      await this.selections.delete(customerKey);
+    }
+    return { kind: 'selection-required', text, resolution };
+  }
+
+  private async routeToBusiness(
+    message: NormalizedTextMessage,
+    customerKey: string,
+    business: BusinessDirectoryEntry['business'],
+    businesses: BusinessDirectoryEntry[],
+  ): Promise<IntermediaryMessageOutcome> {
+    const selectedEntry = businesses.find(
+      (entry) => entry.business.businessId === business.businessId,
+    );
+    if (!selectedEntry) {
+      throw new Error(
+        `Resolved business "${business.businessId}" is missing from the active directory`,
+      );
+    }
+    await this.selections.save(
+      customerKey,
+      { kind: 'active', businessId: business.businessId },
+      message.receivedAt,
+    );
     const turn = await this.coordinator.handleMessage(
-      toIncomingConversationMessage(message, resolution.business),
+      toIncomingConversationMessage(message, business),
     );
     if (turn.conversation.state !== 'awaiting-acknowledgment') {
       return {
         kind: 'conversation',
-        businessId: resolution.business.businessId,
+        businessId: business.businessId,
         turn,
         lastBusinessMemory: { status: 'not-updated' },
       };
@@ -83,12 +372,12 @@ export class IntermediaryMessageProcessor {
     try {
       await this.lastBusinessMemory.saveConfirmed(
         customerKey,
-        resolution.business.businessId,
+        business.businessId,
         turn.conversation.updatedAt,
       );
       return {
         kind: 'conversation',
-        businessId: resolution.business.businessId,
+        businessId: business.businessId,
         turn,
         lastBusinessMemory: { status: 'saved' },
       };
@@ -99,7 +388,7 @@ export class IntermediaryMessageProcessor {
       );
       return {
         kind: 'conversation',
-        businessId: resolution.business.businessId,
+        businessId: business.businessId,
         turn,
         lastBusinessMemory: { status: 'failed', error: detail },
       };

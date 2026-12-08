@@ -478,7 +478,7 @@ export const getScheduleRejectionReply = (
     case 'outside-hours':
       reason =
         issue.service !== undefined
-          ? `El servicio de ${issue.service.durationMinutes} minutos no cabe en el horario de atención para esa hora.`
+          ? `Esa hora queda fuera del horario de atención para un servicio de ${issue.service.durationMinutes} minutos.`
           : 'Esa hora queda fuera del horario de atención.';
       break;
     case 'insufficient-notice':

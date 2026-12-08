@@ -34,9 +34,12 @@ database, not message content or contact details. POST bodies are capped at
 one-day buffer beyond Meta's documented seven-day webhook retry period. The
 webhook adapter recognizes text messages in memory and counts status events,
 but the deployed Worker does not pass messages to the booking core or persist
-status data. A separate local synthetic processor test routes a fixture into
-the shared coordinator and in-memory calendar; it is not wired to the Worker.
-Do not pass `--remote` or use production secrets for local checks.
+status data. A local-only synthetic helper parses fixture webhook payloads,
+derives an HMAC customer key, routes through the intermediary processor backed
+by local D1 directory/selection stores, and captures reply text in memory. It
+does not call the Worker HTTP handler, perform webhook signature validation or
+message-ID deduplication, send replies, or use real contacts/services. Do not
+pass `--remote` or use production secrets for local checks.
 
 Webhook unit tests run from the repository root:
 
@@ -49,13 +52,24 @@ npx vitest run tests/cloudflare-spike
 `wrangler.webhook-staging.jsonc` defines a separate Worker name and D1 database.
 Its entry point is only the webhook callback; it does not expose the synthetic
 expiration/outbox routes or the Google OAuth probe. Its separate migration
-directory contains the webhook deduplication table and a last-business memory
-table migration. The memory migration has been applied only to the local D1;
-the remote staging D1 still has only `webhook_messages`. The owner-created
-staging D1 and Worker have been deployed; the deployment does not include
-business routing, booking, outbound messaging, or status reconciliation.
-The synthetic processor and D1 last-business store are testable locally but are
-not part of that deployment.
+directory contains the webhook deduplication table, last-business memory,
+business directory, and short-lived business-selection tables. The directory
+and selection migration has been applied only to local D1; the remote staging
+D1 still has only `webhook_messages`. The owner-created staging D1 and Worker
+have been deployed; the deployment does not include business routing, booking,
+outbound messaging, or status reconciliation.
+
+The local D1 business directory stores synthetic business configuration through
+an injected config codec. The processor can persist a city choice, explicit
+local confirmation, and a ten-minute active-local selection using only the
+customer's HMAC lookup key and business IDs; it never stores the message body
+or raw sender ID in this selection table. The synthetic flow asks for a city
+when names collide, then asks the customer to confirm before routing the next
+message to the shared coordinator. The
+captured-reply integration test exercises this flow from parsed synthetic
+webhook payload through D1-backed selection state; no reply is sent. This
+directory/selection path is not wired to the Worker or deployed staging
+environment.
 
 Run only the isolated local copy and its dry-run:
 
