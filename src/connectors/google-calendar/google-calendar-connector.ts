@@ -31,6 +31,14 @@ export interface CalendarEventInput {
   extendedProperties: { private: Record<string, string> };
 }
 
+export interface GoogleCalendarListItem {
+  id: string;
+  summary: string;
+  primary: boolean;
+  accessRole?: string;
+  timeZone?: string;
+}
+
 export interface GoogleCalendarApi {
   listBusy(
     calendarId: string,
@@ -47,6 +55,10 @@ export interface GoogleCalendarApi {
   deleteEvent(calendarId: string, eventId: string): Promise<void>;
   createSecondaryCalendar?(summary: string, timeZone: string): Promise<{ id: string }>;
   setCalendarAcl?(calendarId: string, email: string, role: 'reader' | 'writer'): Promise<void>;
+  listCalendars?(): Promise<GoogleCalendarListItem[]>;
+  getCalendarMetadata?(calendarId: string): Promise<GoogleCalendarListItem | null>;
+  renameCalendar?(calendarId: string, summary: string): Promise<void>;
+  deleteCalendar?(calendarId: string): Promise<void>;
 }
 
 export function getGoogleCalendarWebUrl(calendarId: string): string {
@@ -335,6 +347,72 @@ const createGoogleCalendarApi = async (
         },
       });
     },
+    async listCalendars() {
+      const items: GoogleCalendarListItem[] = [];
+      let pageToken: string | undefined;
+      do {
+        const response = await calendar.calendarList.list({
+          maxResults: 250,
+          showDeleted: false,
+          showHidden: false,
+          ...(pageToken ? { pageToken } : {}),
+        });
+        for (const item of response.data.items ?? []) {
+          if (!item.id) continue;
+          items.push({
+            id: item.id,
+            summary: item.summary ?? item.id,
+            primary: item.primary === true,
+            ...(item.accessRole ? { accessRole: item.accessRole } : {}),
+            ...(item.timeZone ? { timeZone: item.timeZone } : {}),
+          });
+        }
+        pageToken = response.data.nextPageToken ?? undefined;
+      } while (pageToken);
+      return items;
+    },
+    async getCalendarMetadata(calendarId) {
+      try {
+        const response = await calendar.calendars.get({ calendarId });
+        const id = response.data.id ?? calendarId;
+        return {
+          id,
+          summary: response.data.summary ?? id,
+          primary: false,
+          ...(response.data.timeZone ? { timeZone: response.data.timeZone } : {}),
+        };
+      } catch (error) {
+        if (getHttpStatus(error) === 404) return null;
+        if (getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+          wrapCalendarAccessError(error, calendarId, 'consultar el calendario');
+        }
+        throw error;
+      }
+    },
+    async renameCalendar(calendarId, summary) {
+      try {
+        await calendar.calendars.patch({
+          calendarId,
+          requestBody: { summary },
+        });
+      } catch (error) {
+        if (getHttpStatus(error) === 404 || getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+          wrapCalendarAccessError(error, calendarId, 'renombrar el calendario');
+        }
+        throw error;
+      }
+    },
+    async deleteCalendar(calendarId) {
+      try {
+        await calendar.calendars.delete({ calendarId });
+      } catch (error) {
+        if (getHttpStatus(error) === 404) return; // idempotente
+        if (getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+          wrapCalendarAccessError(error, calendarId, 'eliminar el calendario');
+        }
+        throw error;
+      }
+    },
   };
 };
 
@@ -349,6 +427,28 @@ export class GoogleCalendarConnector implements ReservationCalendar {
     authOptions: GoogleCalendarAuthPaths | GoogleCalendarAuthClientOptions = resolveGoogleCalendarAuthPaths(),
   ): Promise<GoogleCalendarConnector> {
     return new GoogleCalendarConnector(await createGoogleCalendarApi(authOptions));
+  }
+
+  async listCalendars(): Promise<GoogleCalendarListItem[]> {
+    if (!this.api.listCalendars) throw new Error('La API de Calendar no soporta listar calendarios.');
+    return this.api.listCalendars();
+  }
+
+  async getCalendarMetadata(calendarId: string): Promise<GoogleCalendarListItem | null> {
+    if (!this.api.getCalendarMetadata) throw new Error('La API de Calendar no soporta consultar calendarios.');
+    return this.api.getCalendarMetadata(calendarId);
+  }
+
+  async renameCalendar(calendarId: string, summary: string): Promise<void> {
+    if (!this.api.renameCalendar) throw new Error('La API de Calendar no soporta renombrar calendarios.');
+    const clean = summary.trim();
+    if (!clean) throw new Error('El nombre del calendario no puede estar vacío.');
+    await this.api.renameCalendar(calendarId, clean);
+  }
+
+  async deleteCalendar(calendarId: string): Promise<void> {
+    if (!this.api.deleteCalendar) throw new Error('La API de Calendar no soporta eliminar calendarios.');
+    await this.api.deleteCalendar(calendarId);
   }
 
   async listBusyAppointments(

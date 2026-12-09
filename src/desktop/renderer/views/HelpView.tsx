@@ -1,12 +1,14 @@
-import { IconDownload, IconRefresh, IconTerminal2 } from '@tabler/icons-preact';
+import { IconDownload, IconRefresh, IconSparkles, IconTerminal2 } from '@tabler/icons-preact';
 import { useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { DiagnosticEvent } from '../api.js';
+import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import { notify } from '../notify.js';
 
 export interface HelpViewProps {
   events: DiagnosticEvent[];
   onRefresh(): Promise<void>;
+  onStartTour(): void;
 }
 
 type LevelFilter = 'all' | 'warning' | 'error';
@@ -63,7 +65,13 @@ export function HelpView(props: HelpViewProps) {
             Respuestas rápidas sobre el funcionamiento diario y registro técnico seguro para soporte.
           </p>
         </div>
+        <button type="button" class="btn btn-primary" onClick={props.onStartTour}>
+          <IconSparkles size={17} aria-hidden="true" />
+          Recorrido guiado
+        </button>
       </header>
+
+      <SerestaCompanion section="help" onStartTour={props.onStartTour} />
 
       <section class="help-grid" aria-label="Preguntas frecuentes">
         <article class="help-card">
@@ -88,7 +96,7 @@ export function HelpView(props: HelpViewProps) {
         </article>
       </section>
 
-      <section class="surface-card">
+      <section class="surface-card" data-tour="help-console">
         <div class="surface-card-header">
           <div class="btn-row">
             <IconTerminal2 size={20} aria-hidden="true" />

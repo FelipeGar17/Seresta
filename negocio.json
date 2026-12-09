@@ -1,6 +1,6 @@
 {
-  "businessId": "barberia-demo",
-  "nombre": "Barbería Demo",
+  "businessId": "Tu Flow Barber",
+  "nombre": "Tu Flow Barber",
   "zonaHoraria": "America/Bogota",
   "whatsappNumero": "+573000000000",
   "calendarId": "e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a@group.calendar.google.com",
@@ -9,8 +9,6 @@
       "id": "cristian",
       "nombre": "Cristian",
       "activo": true,
-      "calendarId": "e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a@group.calendar.google.com",
-      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=e907c831a575e523f6dd7f65db2e81d4402378fed01e34e861c2e877bead9b2a%40group.calendar.google.com",
       "horariosAtencion": {
         "monday": [
           {
@@ -48,7 +46,9 @@
             "cierraA": "19:00"
           }
         ]
-      }
+      },
+      "calendarId": "c4c0af4a4a12da84394201fcb09fc8309ad63ecd7fcfff673d54338e4702a449@group.calendar.google.com",
+      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=c4c0af4a4a12da84394201fcb09fc8309ad63ecd7fcfff673d54338e4702a449%40group.calendar.google.com"
     },
     {
       "id": "David",
@@ -72,8 +72,8 @@
           }
         ]
       },
-      "calendarId": "7b0eda688bc52c7c27f2e4deb6a524f08e2c7308118052efb58c071081c8ca68@group.calendar.google.com",
-      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=7b0eda688bc52c7c27f2e4deb6a524f08e2c7308118052efb58c071081c8ca68%40group.calendar.google.com"
+      "calendarId": "ccffa09cc0bbbd99eb1410264f9afdafbbdb22c05f9ed1cfc978bc51c9d3c02e@group.calendar.google.com",
+      "calendarUrl": "https://calendar.google.com/calendar/u/0/r?cid=ccffa09cc0bbbd99eb1410264f9afdafbbdb22c05f9ed1cfc978bc51c9d3c02e%40group.calendar.google.com"
     }
   ],
   "servicios": [
@@ -83,7 +83,7 @@
       "precio": 25000,
       "duracionMinutos": 30,
       "activo": true,
-      "businessId": "barberia-demo"
+      "businessId": "Tu Flow Barber"
     },
     {
       "id": "corte-y-barba",
@@ -91,7 +91,7 @@
       "precio": 40000,
       "duracionMinutos": 45,
       "activo": true,
-      "businessId": "barberia-demo"
+      "businessId": "Tu Flow Barber"
     },
     {
       "id": "arreglo-de-barba",
@@ -99,7 +99,7 @@
       "precio": 15000,
       "duracionMinutos": 25,
       "activo": true,
-      "businessId": "barberia-demo"
+      "businessId": "Tu Flow Barber"
     }
   ],
   "horariosAtencion": {

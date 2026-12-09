@@ -40,6 +40,7 @@
   "dependencies": {
     "@tabler/icons-preact": "^3.55.0",
     "better-sqlite3": "^13.1.1",
+    "driver.js": "^1.14.0",
     "googleapis": "^185.0.0",
     "notyf": "^3.10.0",
     "preact": "^11.3.0",

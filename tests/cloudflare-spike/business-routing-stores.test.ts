@@ -67,7 +67,11 @@ const createD1Database = (): { native: Database.Database; d1: D1Database } => {
   return { native, d1 };
 };
 
-const makeBusiness = (businessId: string, name: string) =>
+const makeBusiness = (
+  businessId: string,
+  name: string,
+  serviceName = 'Corte',
+) =>
   parseBusinessConfig({
     businessId,
     nombre: name,
@@ -77,7 +81,7 @@ const makeBusiness = (businessId: string, name: string) =>
     servicios: [
       {
         id: `service-${businessId}`,
-        nombre: 'Corte',
+        nombre: serviceName,
         precio: 0,
         duracionMinutos: 30,
         activo: true,
@@ -158,6 +162,61 @@ afterEach(() => {
 });
 
 describe('D1 business routing stores', () => {
+  it('keeps conversations for one WhatsApp contact isolated by business context', async () => {
+    const businessOne = makeBusiness(
+      'business-one',
+      'Barbería Norte',
+      'Corte clásico',
+    );
+    const businessTwo = makeBusiness(
+      'business-two',
+      'Barbería Sur',
+      'Arreglo de barba',
+    );
+    const conversations = new MemoryConversationStore();
+    let conversationId = 0;
+    const coordinator = new ConversationCoordinator(conversations, {
+      now: () => new Date('2026-12-07T15:00:00.000Z'),
+      idFactory: () => `conversation-${++conversationId}`,
+    });
+
+    const first = await coordinator.handleMessage({
+      business: businessOne,
+      contactId: 'same-contact',
+      whatsappId: 'same-whatsapp-sender',
+      messageId: 'message-business-one',
+      receivedAt: new Date('2026-12-07T15:00:00.000Z'),
+      message: 'Quiero reservar un corte clásico',
+    });
+    const second = await coordinator.handleMessage({
+      business: businessTwo,
+      contactId: 'same-contact',
+      whatsappId: 'same-whatsapp-sender',
+      messageId: 'message-business-two',
+      receivedAt: new Date('2026-12-07T15:01:00.000Z'),
+      message: 'Quiero reservar un arreglo de barba',
+    });
+
+    expect(first.conversation).toMatchObject({
+      id: 'conversation-1',
+      businessId: 'business-one',
+      contactId: 'same-contact',
+      data: { serviceId: 'service-business-one' },
+    });
+    expect(second.conversation).toMatchObject({
+      id: 'conversation-2',
+      businessId: 'business-two',
+      contactId: 'same-contact',
+      data: { serviceId: 'service-business-two' },
+    });
+    await expect(
+      conversations.get('conversation-1'),
+    ).resolves.toMatchObject({ id: 'conversation-1' });
+    await expect(conversations.get('conversation-2')).resolves.toMatchObject({
+      id: 'conversation-2',
+    });
+  });
+
   it('persists validated directory entries and only lists active businesses', async () => {
     const { native, d1 } = createD1Database();
     const businesses = [

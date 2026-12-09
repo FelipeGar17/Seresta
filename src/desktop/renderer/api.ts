@@ -6,6 +6,7 @@ import type {
   DiagnosticEvent,
   DiagnosticSnapshot,
   EnsureBarberCalendarsResult,
+  GoogleCalendarListItemDto,
 } from '../shared/ipc.js';
 
 export type {
@@ -15,6 +16,7 @@ export type {
   DesktopStatusSnapshot,
   DiagnosticEvent,
   RuntimeUiState,
+  GoogleCalendarListItemDto,
 } from '../shared/ipc.js';
 
 /** API expuesta por `preload.cjs` mediante `contextBridge` (lista blanca de IPC). */
@@ -34,6 +36,11 @@ export interface SerestaApi {
   connectGoogle(): Promise<void>;
   disconnectGoogle(): Promise<void>;
   getGoogleAuthStatus(): Promise<{ connected: boolean; tokenPath: string; hasRefreshToken: boolean }>;
+  listGoogleCalendars(): Promise<GoogleCalendarListItemDto[]>;
+  getGoogleCalendar(calendarId: string): Promise<GoogleCalendarListItemDto | null>;
+  renameGoogleCalendar(input: { calendarId: string; summary: string }): Promise<{ ok: boolean }>;
+  deleteGoogleCalendar(input: { calendarId: string; confirmCalendarId: string }): Promise<{ ok: boolean }>;
+  linkBarberCalendar(input: { barberId: string; calendarId: string }): Promise<{ ok: boolean; calendarId: string; calendarUrl: string }>;
   onStatus(callback: (status: DesktopStatusSnapshot) => void): () => void;
   onRuntimeEvent(callback: (event: { type: string; [key: string]: unknown }) => void): () => void;
 }

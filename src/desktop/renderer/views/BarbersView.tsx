@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { RuntimeUiState } from '../api.js';
 import { HoursEditor } from '../components/HoursEditor.js';
+import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
   calendarLink,
   configToFormDraft,
@@ -25,6 +26,7 @@ import {
 } from '../config-model.js';
 import type { BarberDraft, JsonObject } from '../config-model.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
+import type { GoogleCalendarListItemDto } from '../api.js';
 
 export interface BarbersViewProps {
   config: JsonObject | undefined;
@@ -34,6 +36,8 @@ export interface BarbersViewProps {
   onDirtyChange(dirty: boolean): void;
   onSaveConfig(next: JsonObject): Promise<void>;
   onReloadConfig(): Promise<void>;
+  onStartTour(): void;
+  onCelebrate(title: string, subtitle: string): void;
 }
 
 function defaultExpandedSet(list: BarberDraft[]): Set<string> {
@@ -57,6 +61,9 @@ export function BarbersView(props: BarbersViewProps) {
   const [highlightedUid, setHighlightedUid] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<'save' | 'ensure' | null>(null);
+  const [calendarBusy, setCalendarBusy] = useState<string | null>(null);
+  const [calendarList, setCalendarList] = useState<GoogleCalendarListItemDto[] | null>(null);
+  const [calendarListForUid, setCalendarListForUid] = useState<string | null>(null);
 
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusUidRef = useRef<string | null>(null);
@@ -200,6 +207,10 @@ export function BarbersView(props: BarbersViewProps) {
       const mergedPayload = formDraftToConfig({ ...baseDraft, barbers }, props.config);
       await props.onSaveConfig(mergedPayload);
       markDirty(false);
+      props.onCelebrate(
+        '¡Equipo actualizado!',
+        'Los datos de tus barberos quedaron guardados en Seresta.',
+      );
       if (props.runtimeState === 'ready') {
         notify.success(
           'Barberos guardados correctamente',
@@ -212,6 +223,157 @@ export function BarbersView(props: BarbersViewProps) {
       notify.error('No se pudieron guardar los barberos', errorMessage(error));
     } finally {
       setBusy(null);
+    }
+  }
+
+  function barberIdFor(barber: BarberDraft, index: number): string {
+    return barber.originalId || barber.id.trim() || slugify(barber.name, `barbero-${index + 1}`);
+  }
+
+  async function handleLoadCalendars(uid: string): Promise<void> {
+    if (calendarBusy) return;
+    setCalendarBusy(`list:${uid}`);
+    try {
+      const items = await api.listGoogleCalendars();
+      setCalendarList(items);
+      setCalendarListForUid(uid);
+      if (items.length === 0) {
+        notify.info('No se encontraron calendarios', 'La cuenta no devolvió calendarios disponibles para vincular.');
+      }
+    } catch (error) {
+      notify.error('No se pudieron cargar los calendarios', errorMessage(error));
+    } finally {
+      setCalendarBusy(null);
+    }
+  }
+
+  async function handleLinkCalendar(barber: BarberDraft, index: number, calendarId: string): Promise<void> {
+    if (calendarBusy) return;
+    if (dirty) {
+      notify.warning('Guarda los cambios primero', 'Antes de vincular un calendario, guarda los cambios pendientes de barberos.');
+      return;
+    }
+    const id = barberIdFor(barber, index);
+    setCalendarBusy(`link:${barber.uid}`);
+    try {
+      await api.linkBarberCalendar({ barberId: id, calendarId });
+      await props.onReloadConfig();
+      notify.success('Calendario vinculado', `Se vinculó el calendario al barbero ${barber.name || id}.`);
+      setCalendarListForUid(null);
+    } catch (error) {
+      notify.error('No se pudo vincular el calendario', errorMessage(error));
+    } finally {
+      setCalendarBusy(null);
+    }
+  }
+
+  async function handleRenameCalendar(barber: BarberDraft): Promise<void> {
+    if (calendarBusy) return;
+    const calendarId = barber.calendarId.trim();
+    if (!calendarId) return;
+    const nextName = window.prompt('Nuevo nombre para el calendario:', barber.name.trim() || 'Calendario Seresta');
+    if (nextName === null) return;
+    const summary = nextName.trim();
+    if (!summary) {
+      notify.warning('Nombre vacío', 'El nombre del calendario no puede quedar vacío.');
+      return;
+    }
+    setCalendarBusy(`rename:${barber.uid}`);
+    try {
+      await api.renameGoogleCalendar({ calendarId, summary });
+      notify.success('Calendario renombrado', 'El nombre se actualizó en Google Calendar.');
+    } catch (error) {
+      notify.error('No se pudo renombrar el calendario', errorMessage(error));
+    } finally {
+      setCalendarBusy(null);
+    }
+  }
+
+  async function handleUnlinkCalendar(barber: BarberDraft): Promise<void> {
+    if (calendarBusy) return;
+    if (dirty) {
+      notify.warning('Guarda los cambios primero', 'Guarda o descarta los cambios pendientes antes de desvincular.');
+      return;
+    }
+    const confirmed = await confirmAction({
+      title: `¿Desvincular calendario de ${barber.name || 'este barbero'}?`,
+      text: 'Se quitará el vínculo local en Seresta, pero el calendario y sus eventos en Google NO se borrarán. Podrás volver a vincularlo después.',
+      confirmText: 'Sí, desvincular',
+      cancelText: 'Cancelar',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
+    setCalendarBusy(`unlink:${barber.uid}`);
+    try {
+      const baseDraft = configToFormDraft(props.config);
+      const nextBarbers = baseDraft.barbers.map((b) =>
+        b.uid === barber.uid ? { ...b, calendarId: '', hasCustomHours: b.hasCustomHours } : b,
+      );
+      // also clear calendarUrl in raw payload via formDraftToConfig merge
+      const merged = formDraftToConfig({ ...baseDraft, barbers: nextBarbers }, props.config) as any;
+      if (Array.isArray(merged.barberos)) {
+        merged.barberos = merged.barberos.map((b: any) => {
+          const matches = (barber.originalId && b.id === barber.originalId) || (!barber.originalId && b.id === barberIdFor(barber, 0));
+          if (!matches) return b;
+          const copy = { ...b };
+          delete copy.calendarId;
+          delete copy.calendarUrl;
+          return copy;
+        });
+      }
+      await props.onSaveConfig(merged);
+      await props.onReloadConfig();
+      notify.success('Calendario desvinculado', 'El calendario sigue existiendo en Google; solo se quitó el vínculo local.');
+    } catch (error) {
+      notify.error('No se pudo desvincular el calendario', errorMessage(error));
+    } finally {
+      setCalendarBusy(null);
+    }
+  }
+
+  async function handleDeleteCalendar(barber: BarberDraft): Promise<void> {
+    if (calendarBusy) return;
+    const calendarId = barber.calendarId.trim();
+    if (!calendarId) return;
+    const confirmed = await confirmAction({
+      title: `¿Eliminar calendario de Google para ${barber.name || 'este barbero'}?`,
+      text: `Esto eliminará el calendario "${calendarId}" en Google Calendar. Los eventos de ese calendario se perderán en Google. Esta acción NO se puede deshacer. Si solo quieres dejar de usarlo en Seresta, usa "Desvincular".`,
+      confirmText: 'Sí, eliminar calendario de Google',
+      cancelText: 'Cancelar',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    const typed = window.prompt(`Para confirmar, escribe el ID del calendario:\n${calendarId}`);
+    if (typed !== calendarId) {
+      if (typed !== null) notify.warning('Confirmación incorrecta', 'El ID no coincide. No se eliminó el calendario.');
+      return;
+    }
+    setCalendarBusy(`delete:${barber.uid}`);
+    try {
+      await api.deleteGoogleCalendar({ calendarId, confirmCalendarId: calendarId });
+      // desvincular localmente
+      const baseDraft = configToFormDraft(props.config);
+      const nextBarbers = baseDraft.barbers.map((b) =>
+        b.uid === barber.uid ? { ...b, calendarId: '' } : b,
+      );
+      const merged = formDraftToConfig({ ...baseDraft, barbers: nextBarbers }, props.config) as any;
+      if (Array.isArray(merged.barberos)) {
+        merged.barberos = merged.barberos.map((b: any) => {
+          const matches = (barber.originalId && b.id === barber.originalId) || b.calendarId === calendarId;
+          if (!matches) return b;
+          const copy = { ...b };
+          delete copy.calendarId;
+          delete copy.calendarUrl;
+          return copy;
+        });
+      }
+      await props.onSaveConfig(merged);
+      await props.onReloadConfig();
+      notify.success('Calendario eliminado', 'El calendario se eliminó en Google y se desvinculó de Seresta.');
+    } catch (error) {
+      notify.error('No se pudo eliminar el calendario', errorMessage(error));
+    } finally {
+      setCalendarBusy(null);
     }
   }
 
@@ -231,6 +393,10 @@ export function BarbersView(props: BarbersViewProps) {
       await props.onReloadConfig();
       if (result.ok) {
         if (result.createdCount > 0) {
+          props.onCelebrate(
+            `¡${result.createdCount} calendario(s) listo(s)!`,
+            'Cada barbero ya tiene su agenda creada en Google Calendar.',
+          );
           notify.success(
             `Listo: ${result.createdCount} calendario(s) creado(s)`,
             'Cada barbero ya tiene su propio calendario vinculado.',
@@ -261,7 +427,7 @@ export function BarbersView(props: BarbersViewProps) {
           </p>
         </div>
 
-        <div class="btn-row">
+        <div class="btn-row" data-tour="barbers-actions">
           <button
             type="button"
             class="btn"
@@ -283,6 +449,8 @@ export function BarbersView(props: BarbersViewProps) {
           </button>
         </div>
       </header>
+
+      <SerestaCompanion section="barbers" onStartTour={props.onStartTour} />
 
       {barbers.length > 1 && (
         <div class="list-toolbar">
@@ -328,7 +496,7 @@ export function BarbersView(props: BarbersViewProps) {
           </button>
         </section>
       ) : (
-        <div class="editor-stack" ref={listContainerRef}>
+        <div class="editor-stack" data-tour="barbers-list" ref={listContainerRef}>
           {barbers.map((barber, index) => {
             const isExpanded = expandedUids.has(barber.uid);
             const isHoursDrawerOpen = openHoursUids.has(barber.uid);
@@ -558,6 +726,65 @@ export function BarbersView(props: BarbersViewProps) {
                     </div>
 
                     {/* Opciones técnicas ocultas por defecto */}
+                    <div class="custom-hours-box">
+                      <div class="custom-hours-box-head">
+                        <span class="field-label">Gestión de calendario</span>
+                        <div class="btn-row">
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            disabled={calendarBusy !== null || dirty}
+                            onClick={() => void handleLoadCalendars(barber.uid)}
+                          >
+                            {calendarBusy === `list:${barber.uid}` ? 'Cargando…' : 'Vincular existente'}
+                          </button>
+                          {barber.calendarId.trim() && (
+                            <button type="button" class="btn btn-sm" disabled={calendarBusy !== null || dirty} onClick={() => void handleUnlinkCalendar(barber)}>
+                              {calendarBusy === `unlink:${barber.uid}` ? 'Desvinculando…' : 'Desvincular'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <span class="field-hint">
+                        {barber.calendarId.trim()
+                          ? `Calendario vinculado: ${barber.calendarId.trim()}`
+                          : 'Sin calendario vinculado. Puedes crear uno con “Crear calendarios faltantes” o vincular uno existente.'}
+                        {dirty ? ' Guarda los cambios pendientes antes de vincular/desvincular.' : ''}
+                      </span>
+                      <span class="field-hint">
+                        Para renombrar o eliminar un calendario, hazlo directamente desde Google Calendar. Aquí puedes desvincularlo sin borrar nada en Google.
+                      </span>
+
+                      {calendarListForUid === barber.uid && calendarList && (
+                        <div class="editor-stack" style={{ marginTop: '10px' }}>
+                          <span class="field-label">Selecciona un calendario de la cuenta conectada</span>
+                          {calendarList.length === 0 ? (
+                            <p class="field-hint">No hay calendarios disponibles.</p>
+                          ) : (
+                            calendarList.map((cal) => (
+                              <div key={cal.id} class="barber-collapsed-summary" style={{ justifyContent: 'space-between', gap: '8px' }}>
+                                <span>
+                                  <strong>{cal.summary}</strong> {cal.primary ? '(principal)' : ''} — <span class="field-hint">{cal.id}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-primary"
+                                  disabled={calendarBusy !== null || dirty}
+                                  onClick={() => void handleLinkCalendar(barber, index, cal.id)}
+                                >
+                                  {calendarBusy === `link:${barber.uid}` ? 'Vinculando…' : 'Vincular'}
+                                </button>
+                              </div>
+                            ))
+                          )}
+                          <div>
+                            <button type="button" class="btn btn-sm btn-ghost" onClick={() => { setCalendarListForUid(null); setCalendarList(null); }}>Cerrar lista</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Opciones avanzadas */}
                     <details class="advanced-details">
                       <summary>Opciones avanzadas (ID interno y Calendar ID manual)</summary>
                       <div class="advanced-details-body form-grid-2">

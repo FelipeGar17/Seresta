@@ -13,7 +13,7 @@ import {
   withBusinessClosure,
 } from '../../src/desktop/renderer/config-model.js';
 import type { JsonObject } from '../../src/desktop/renderer/config-model.js';
-import { bannerFor, transitionToast } from '../../src/desktop/renderer/status-copy.js';
+import { bannerFor, mascotAssetPath, transitionToast } from '../../src/desktop/renderer/status-copy.js';
 import type { DesktopStatusSnapshot } from '../../src/desktop/shared/ipc.js';
 
 function sampleRawConfig(): JsonObject {
@@ -187,7 +187,15 @@ describe('desktop renderer status-copy', () => {
 
   it('afirma o niega con claridad el estado de Seresta y sus transiciones', () => {
     expect(bannerFor(baseSnapshot('ready')).title).toContain('Seresta está atendiendo');
+    expect(bannerFor(baseSnapshot('ready')).mascot).toBe('feliz');
+    expect(mascotAssetPath(bannerFor(baseSnapshot('ready')).mascot)).toBe('./assets/seresta-feliz.webp');
+
     expect(bannerFor(baseSnapshot('stopped')).title).toContain('Seresta está apagada');
+    expect(bannerFor(baseSnapshot('stopped')).mascot).toBe('saludo');
+
+    expect(bannerFor(baseSnapshot('starting')).mascot).toBe('trabajando');
+    expect(bannerFor(baseSnapshot('awaiting-whatsapp-link')).mascot).toBe('pensando');
+    expect(bannerFor(baseSnapshot('error')).mascot).toBe('error');
 
     const calAuthSnap = baseSnapshot('error');
     calAuthSnap.components.calendar = {

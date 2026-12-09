@@ -16,6 +16,11 @@
   googleConnect: 'google:connect',
   googleDisconnect: 'google:disconnect',
   googleGetAuthStatus: 'google:get-auth-status',
+  googleListCalendars: 'google:list-calendars',
+  googleGetCalendar: 'google:get-calendar',
+  googleRenameCalendar: 'google:rename-calendar',
+  googleDeleteCalendar: 'google:delete-calendar',
+  configLinkBarberCalendar: 'config:link-barber-calendar',
 } as const;
 
 export type RuntimeUiState =
@@ -88,4 +93,27 @@ export interface EnsureBarberCalendarsResult {
   createdCount: number;
   errors: Array<{ barberId: string; message: string }>;
   error?: string;
+}
+
+export interface GoogleCalendarListItemDto {
+  id: string;
+  summary: string;
+  primary: boolean;
+  accessRole?: string;
+  timeZone?: string;
+}
+
+export interface RenameGoogleCalendarInput {
+  calendarId: string;
+  summary: string;
+}
+
+export interface DeleteGoogleCalendarInput {
+  calendarId: string;
+  confirmCalendarId: string;
+}
+
+export interface LinkBarberCalendarInput {
+  barberId: string;
+  calendarId: string;
 }

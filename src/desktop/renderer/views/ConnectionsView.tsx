@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { DesktopStatusSnapshot } from '../api.js';
 import { QrBanner } from '../components/QrBanner.js';
+import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
   calendarLink,
   readBarbers,
@@ -27,6 +28,8 @@ export interface ConnectionsViewProps {
   status: DesktopStatusSnapshot;
   config: JsonObject | undefined;
   onReloadConfig(): Promise<void>;
+  onStartTour(): void;
+  onCelebrate(title: string, subtitle: string): void;
 }
 
 export function ConnectionsView(props: ConnectionsViewProps) {
@@ -81,6 +84,10 @@ export function ConnectionsView(props: ConnectionsViewProps) {
         await api.requestCalendarReauth();
       }
       await refreshGoogleAuth();
+      props.onCelebrate(
+        '¡Google Calendar conectado!',
+        'Ya tengo permiso para gestionar las agendas de tu barbería.',
+      );
       notify.success(
         'Cuenta de Google autorizada',
         'Google Calendar quedó conectado. Ya puedes crear calendarios o iniciar Seresta.',
@@ -171,10 +178,12 @@ export function ConnectionsView(props: ConnectionsViewProps) {
         </button>
       </header>
 
+      <SerestaCompanion section="connections" onStartTour={props.onStartTour} />
+
       {props.status.whatsappQrDataUrl && <QrBanner qrDataUrl={props.status.whatsappQrDataUrl} />}
 
       {/* WhatsApp */}
-      <section class="surface-card">
+      <section class="surface-card" data-tour="conn-whatsapp">
         <div class="surface-card-header">
           <div class="btn-row">
             <IconBrandWhatsapp size={22} aria-hidden="true" />
@@ -203,7 +212,7 @@ export function ConnectionsView(props: ConnectionsViewProps) {
       </section>
 
       {/* Google Calendar */}
-      <section class="surface-card">
+      <section class="surface-card" data-tour="conn-calendar">
         <div class="surface-card-header">
           <div class="btn-row">
             <IconCalendar size={22} aria-hidden="true" />

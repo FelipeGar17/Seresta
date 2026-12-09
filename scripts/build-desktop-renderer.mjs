@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const outDir = resolve('dist/src/desktop/renderer');
@@ -16,14 +16,26 @@ await build({
   jsxImportSource: 'preact',
   sourcemap: true,
   logLevel: 'info',
-  // Redirigir únicamente el import exacto 'sweetalert2' a la variante ESM sin <style> inline (cumple CSP style-src 'self').
   plugins: [
     {
-      name: 'swal2-csp-safe',
+      name: 'csp-safe-ui-libs',
       setup(b) {
+        // 1. SweetAlert2: usar variante ESM que no inyecta <style> inline.
         b.onResolve({ filter: /^sweetalert2$/ }, () => ({
           path: resolve('node_modules/sweetalert2/dist/sweetalert2.esm.js'),
         }));
+
+        // 2. Driver.js: convertir asignaciones .style.cssText en style.setProperty() individuales (cumple CSP style-src 'self').
+        b.onLoad({ filter: /driver\.js\.mjs$/ }, (args) => {
+          const raw = readFileSync(args.path, 'utf8');
+          const helper =
+            'function __serestaApplyCss(el,rules){for(const p of rules.split(";")){const i=p.indexOf(":");if(i>0)el.style.setProperty(p.slice(0,i).trim(),p.slice(i+1).trim());}}\n';
+          const patched = raw.replace(
+            /([a-zA-Z_$][\w$]*)\.style\.cssText\s*\+?=\s*(`[^`$]*`|"[^"]*"|'[^']*')/g,
+            '__serestaApplyCss($1,$2)',
+          );
+          return { contents: helper + patched, loader: 'js' };
+        });
       },
     },
   ],

@@ -1,8 +1,10 @@
 import 'notyf/notyf.min.css';
 import 'sweetalert2/dist/sweetalert2.min.css';
+import 'driver.js/dist/driver.css';
 import './styles/tokens.css';
 import './styles/layout.css';
 import './styles/views.css';
+import './styles/animations.css';
 
 import { render } from 'preact';
 import { App } from './App.js';

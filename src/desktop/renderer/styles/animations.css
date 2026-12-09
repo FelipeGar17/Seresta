@@ -1,0 +1,390 @@
+/* ==========================================================
+   Seresta Local · Animaciones GPU (@keyframes), Compañera
+   interactiva, Escena WebM de celebración y Tour Driver.js
+   Solo anima transform y opacity para 60fps con ~0% de CPU.
+   ========================================================== */
+
+@keyframes serestaFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes serestaPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translate3d(0, 8px, 0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.03) translate3d(0, -2px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewFadeSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes celebrationSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes attentionPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.78;
+  }
+}
+
+.view-container {
+  animation: viewFadeSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.seresta-float {
+  animation: serestaFloat 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.seresta-pop {
+  animation: serestaPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-mascot-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hero-mascot {
+  width: 86px;
+  height: 86px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(30, 27, 75, 0.16));
+}
+
+.nav-dot {
+  animation: attentionPulse 2.2s ease-in-out infinite;
+}
+
+/* Micro-interacciones fluidas en tarjetas */
+.component-card,
+.quick-tile {
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.16s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.component-card:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 6px 16px rgba(30, 27, 75, 0.07);
+}
+
+.quick-tile:hover:not(:disabled) {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.1);
+}
+
+/* ---------- Compañera estilo videojuego (SerestaCompanion) ---------- */
+.companion-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ffffff 65%);
+  border: 1px solid var(--brand-border);
+  border-left: 4px solid var(--brand-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.companion-avatar-stage {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.companion-avatar {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(30, 27, 75, 0.15));
+}
+
+.companion-bubble {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.companion-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.companion-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.companion-counter {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--brand-primary);
+  background: var(--bg-selected);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.companion-text {
+  font-size: 0.87rem;
+  color: var(--text-secondary);
+  line-height: 1.42;
+}
+
+.companion-actions {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.companion-minimized-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Escena WebM de celebración (CelebrationOverlay) ---------- */
+.celebration-card {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 9500;
+  width: 356px;
+  max-width: calc(100vw - 32px);
+  background: #1c222d;
+  color: #f8fafc;
+  border: 2px solid var(--brand-accent);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.42);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  animation: celebrationSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.celebration-video-frame {
+  width: 112px;
+  height: 68px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #1c222d;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.celebration-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.celebration-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.celebration-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--brand-accent);
+}
+
+.celebration-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.celebration-sub {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+.celebration-close {
+  align-self: flex-start;
+  background: transparent;
+  border: 0;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.celebration-close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* ---------- Personalización de Driver.js con Avatar de Seresta ---------- */
+svg.driver-overlay {
+  clip-rule: evenodd;
+  stroke-linejoin: round;
+  stroke-miterlimit: 2;
+  z-index: 10000;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.driver-popover.seresta-tour-popover {
+  background: #ffffff;
+  color: var(--text-primary);
+  border: 2px solid var(--brand-primary);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  max-width: 340px;
+  font-family: var(--font-sans);
+  box-shadow: 0 20px 44px rgba(30, 27, 75, 0.28);
+}
+
+.seresta-tour-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--brand-border);
+}
+
+.seresta-tour-avatar {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(30, 27, 75, 0.16));
+  animation: serestaPop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.seresta-tour-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-title {
+  font-family: var(--font-sans);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-description {
+  font-family: var(--font-sans);
+  font-size: 0.89rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  margin-top: 5px;
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-progress-text {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-next-btn,
+.driver-popover.seresta-tour-popover .driver-popover-prev-btn {
+  font-family: var(--font-sans);
+  font-size: 0.83rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  text-shadow: none;
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-next-btn {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border: 1px solid var(--brand-primary);
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-next-btn:hover {
+  background: var(--brand-primary-hover);
+}
+
+.driver-popover.seresta-tour-popover .driver-popover-prev-btn {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seresta-float,
+  .nav-dot,
+  .view-container,
+  .seresta-pop,
+  .celebration-card {
+    animation: none;
+  }
+  .component-card:hover,
+  .quick-tile:hover:not(:disabled) {
+    transform: none;
+  }
+}

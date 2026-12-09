@@ -91,6 +91,21 @@ configuración de negocio.
   adaptador Local de `whatsapp-web.js`, `LocalAuth`, QR y ciclo de vida.
 - [`src/connectors/google-calendar/`](./src/connectors/google-calendar/):
   OAuth local y adaptador de Google Calendar.
+- [`src/runtime/`](./src/runtime/): composición reutilizable del runtime Local
+  (`createLocalRuntime`, rutas inyectables `AppPaths` y eventos de ciclo de
+  vida) compartida entre CLI y escritorio.
+- [`src/desktop/`](./src/desktop/): aplicación de escritorio Electron para
+  Seresta Local (`main/`, `preload/`, `shared/ipc.ts` y `renderer/`), sin
+  lógica de negocio:
+  - [`src/desktop/renderer/`](./src/desktop/renderer/): UI modular en Preact +
+    TypeScript estricto (`tsconfig.json` propio, cero `any`) empaquetada
+    localmente con `esbuild` ([`scripts/build-desktop-renderer.mjs`](./scripts/build-desktop-renderer.mjs))
+    bajo CSP estricta `'self'`. Incluye menú lateral colapsable de 5 vistas
+    (`Inicio`, `Barberos`, `Conexiones`, `Configuración`, `Ayuda`), avisos
+    emergentes y confirmaciones (`Notyf` + `SweetAlert2`), guía contextual con
+    expresiones `.webp`/`.svg`, escena `.webm` de celebración, recorrido
+    interactivo paso a paso (`Driver.js`) e icono de ventana Windows
+    (`seresta-app-icon.ico`).
 
 ### Núcleo conversacional y reservas
 
@@ -243,14 +258,35 @@ producción.
 
 ```powershell
 npm run build:desktop
+npx vitest run tests/desktop
 npm run desktop:dev
 ```
 
-`desktop:dev` compila, copia assets y abre la app con `SERESTA_DESKTOP_SIMULATE=1`
-(runtime simulado, sin WhatsApp/Calendar reales) para probar la UI y el control
-de inicio/detención. `desktop:dev:real` usa el runtime real (requiere
-configuración/tokens/sesión válidos y **autorización explícita**; no usar en
-validación automática). Documentación: `docs/local-desktop/`.
+- `npm run build:desktop` compila el proceso principal/núcleo (`tsc`), valida
+  tipos estrictos del renderer (`tsc -p src/desktop/renderer/tsconfig.json`) y
+  empaqueta localmente la interfaz Preact + CSS + assets (`.webp`, `.svg`,
+  `.webm`, `.ico`) en `dist/src/desktop/renderer/` mediante
+  [`scripts/build-desktop-renderer.mjs`](./scripts/build-desktop-renderer.mjs).
+- `npm run desktop:dev` compila y abre la app con `SERESTA_DESKTOP_SIMULATE=1`
+  (runtime simulado, sin WhatsApp/Calendar reales) para probar:
+  - **Inicio (Dashboard):** estado afirmativo/negativo con mascota Seresta,
+    vinculación QR, estado por servicio, 4 accesos rápidos, panel «Barberos de
+    hoy» y consola técnica desplegable.
+  - **Barberos y Configuración:** tarjetas de barbero plegables con foco al
+    agregar, selector visual de servicios por chips, editor reutilizable de
+    horarios multi-tramo (con descansos), preservación de metadatos por ID
+    estable y creación de calendarios secundarios por barbero.
+  - **Conexiones y Ayuda:** autorización/desconexión OAuth de Google Calendar
+    en navegador del sistema, guía compañera por pantalla, recorrido iluminado
+    con `Driver.js`, escena `.webm` de celebración y exportación de diagnóstico
+    sanitizado.
+- `npm run desktop:dev:real` usa el runtime real (requiere configuración,
+  tokens y sesión válidos, y **autorización explícita**; no usar en validación
+  automática).
+- Plan y arquitectura de escritorio:
+  [`docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`](./docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md)
+  y [`docs/local-desktop/`](./docs/local-desktop/) (ver
+  [`adr-002-ui-preact-esbuild.md`](./docs/local-desktop/adr-002-ui-preact-esbuild.md)).
 
 ## Runtime local y operaciones reales
 

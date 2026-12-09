@@ -12,7 +12,6 @@ import {
   IconPlayerPause,
   IconPlayerPlay,
   IconRefresh,
-  IconRobot,
   IconTerminal2,
   IconUserOff,
   IconUserPlus,
@@ -36,7 +35,12 @@ import {
 } from '../config-model.js';
 import type { BarberSummary, JsonObject } from '../config-model.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
-import { bannerFor, needsCalendarReauth, toneForComponent } from '../status-copy.js';
+import {
+  bannerFor,
+  mascotAssetPath,
+  needsCalendarReauth,
+  toneForComponent,
+} from '../status-copy.js';
 import type { Tone } from '../status-copy.js';
 
 export type QuickNavigateTarget =
@@ -152,13 +156,17 @@ export function DashboardView(props: DashboardViewProps) {
   async function handleCalendarReauth(): Promise<void> {
     await runBusy('reauth', async () => {
       try {
+        notify.info(
+          'Abriendo autorización de Google.',
+          'Completa el permiso en tu navegador y vuelve a Seresta.',
+        );
         await api.requestCalendarReauth();
-        notify.warning(
-          'Autorización de Google Calendar pendiente',
-          'Completa el permiso de Google Calendar y luego pulsa «Reintentar».',
+        notify.success(
+          'Google Calendar conectado',
+          'La autorización se completó. Puedes iniciar Seresta o verificar calendarios.',
         );
       } catch (error) {
-        notify.error('No se pudo solicitar la reautorización', errorMessage(error));
+        notify.error('No se pudo conectar Google Calendar', errorMessage(error));
       }
     });
   }
@@ -303,7 +311,7 @@ export function DashboardView(props: DashboardViewProps) {
           </p>
         </div>
 
-        <div class="btn-row">
+        <div class="btn-row" data-tour="runtime-controls">
           {props.status.state === 'stopped' && (
             <button
               type="button"
@@ -343,7 +351,7 @@ export function DashboardView(props: DashboardViewProps) {
       </header>
 
       {/* Banner principal de estado + Mascota Seresta */}
-      <section class={`hero-banner tone-${banner.tone}`} aria-live="polite">
+      <section class={`hero-banner tone-${banner.tone}`} data-tour="hero-banner" aria-live="polite">
         <div class="hero-banner-left">
           <div class="hero-banner-icon">
             <ToneIcon tone={banner.tone} size={32} />
@@ -376,19 +384,22 @@ export function DashboardView(props: DashboardViewProps) {
             )}
           </div>
         </div>
-        <img
-          class="hero-mascot"
-          src={`./assets/seresta-${banner.mascot}.png`}
-          alt=""
-          aria-hidden="true"
-        />
+        <div class="hero-mascot-wrap">
+          <img
+            key={banner.mascot}
+            class="hero-mascot seresta-float seresta-pop"
+            src={mascotAssetPath(banner.mascot)}
+            alt=""
+            aria-hidden="true"
+          />
+        </div>
       </section>
 
       {/* QR de WhatsApp cuando hace falta vincular */}
       {props.status.whatsappQrDataUrl && <QrBanner qrDataUrl={props.status.whatsappQrDataUrl} />}
 
       {/* 3 tarjetas por componente */}
-      <section class="component-cards-grid" aria-label="Estado de servicios">
+      <section class="component-cards-grid" data-tour="component-cards" aria-label="Estado de servicios">
         <article class="component-card">
           <div class="component-card-head">
             <IconBrandWhatsapp size={22} aria-hidden="true" />
@@ -417,7 +428,12 @@ export function DashboardView(props: DashboardViewProps) {
 
         <article class="component-card">
           <div class="component-card-head">
-            <IconRobot size={22} aria-hidden="true" />
+            <img
+              class="component-card-isotipo"
+              src="./assets/seresta-isotipo.svg"
+              alt=""
+              aria-hidden="true"
+            />
             <span>Seresta (Bandeja)</span>
           </div>
           <div class={`component-card-status tone-${inboxTone}`}>
@@ -430,7 +446,7 @@ export function DashboardView(props: DashboardViewProps) {
       </section>
 
       {/* 4 accesos rápidos del día a día */}
-      <section class="quick-tiles-grid" aria-label="Accesos rápidos">
+      <section class="quick-tiles-grid" data-tour="quick-tiles" aria-label="Accesos rápidos">
         <button
           type="button"
           class={`quick-tile ${closedToday ? 'is-closed-today' : ''}`}
@@ -474,7 +490,7 @@ export function DashboardView(props: DashboardViewProps) {
       </section>
 
       {/* Barberos de hoy */}
-      <section class="surface-card" aria-labelledby="today-barbers-heading">
+      <section class="surface-card" data-tour="today-barbers" aria-labelledby="today-barbers-heading">
         <div class="surface-card-header">
           <h2 id="today-barbers-heading" class="surface-card-title">
             Barberos de hoy

@@ -79,31 +79,41 @@ select {
   min-width: 0;
 }
 
-.sidebar-logo {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  background: var(--brand-soft);
-  border: 1px solid var(--brand-border);
+.sidebar-logo-full {
+  height: 44px;
+  width: auto;
+  max-width: 146px;
+  object-fit: contain;
+  display: block;
+}
+
+.sidebar-isotipo-img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  display: none;
+}
+
+.sidebar-tour-btn {
+  margin-bottom: 8px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--brand-border);
+  background: var(--brand-soft);
   color: var(--brand-primary);
-  flex-shrink: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
-.sidebar-brand-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--brand-deep);
-  letter-spacing: -0.2px;
-  white-space: nowrap;
-}
-
-.sidebar-brand-sub {
-  font-size: 0.76rem;
-  color: var(--text-muted);
-  white-space: nowrap;
+.sidebar-tour-btn:hover {
+  background: var(--bg-selected);
+  border-color: var(--brand-primary);
 }
 
 .sidebar-collapse-btn {
@@ -235,14 +245,20 @@ select {
   padding-inline: 4px;
 }
 
-.app-shell.is-sidebar-collapsed .sidebar-brand-text,
+.app-shell.is-sidebar-collapsed .sidebar-logo-full,
 .app-shell.is-sidebar-collapsed .nav-item-label,
+.app-shell.is-sidebar-collapsed .sidebar-tour-label,
 .app-shell.is-sidebar-collapsed .sidebar-business-name,
 .app-shell.is-sidebar-collapsed .sidebar-runtime-text {
   display: none;
 }
 
-.app-shell.is-sidebar-collapsed .nav-item {
+.app-shell.is-sidebar-collapsed .sidebar-isotipo-img {
+  display: block;
+}
+
+.app-shell.is-sidebar-collapsed .nav-item,
+.app-shell.is-sidebar-collapsed .sidebar-tour-btn {
   justify-content: center;
   padding: 10px;
 }
@@ -268,13 +284,18 @@ select {
     padding-inline: 4px;
   }
   .sidebar-collapse-btn,
-  .sidebar-brand-text,
+  .sidebar-logo-full,
   .nav-item-label,
+  .sidebar-tour-label,
   .sidebar-business-name,
   .sidebar-runtime-text {
     display: none;
   }
-  .nav-item {
+  .sidebar-isotipo-img {
+    display: block;
+  }
+  .nav-item,
+  .sidebar-tour-btn {
     justify-content: center;
     padding: 10px;
   }
@@ -644,4 +665,55 @@ select {
 
 .swal-seresta-actions {
   gap: 10px;
+}
+
+/* ---------- Primera ejecución ---------- */
+.first-run-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(30, 27, 75, 0.35);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  z-index: 1200;
+}
+.first-run-card {
+  width: min(720px, 100%);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-modal);
+  padding: 28px;
+}
+.first-run-card-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+.first-run-mascot {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.first-run-title {
+  margin: 4px 0 6px;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--text);
+}
+.first-run-steps {
+  margin: 0 0 20px;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+}
+.first-run-actions {
+  justify-content: flex-start;
+}
+@media (max-width: 700px) {
+  .first-run-card-head { flex-direction: column; }
+  .first-run-mascot { width: 72px; height: 72px; }
 }

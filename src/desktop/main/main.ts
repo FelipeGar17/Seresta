@@ -1,10 +1,12 @@
-﻿import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { appendFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IPC_CHANNELS } from '../shared/ipc.js';
-import { GoogleCalendarConnector, ensureBarberCalendarsInConfig } from '../../connectors/google-calendar/google-calendar-connector.js';
+import { GoogleCalendarConnector, ensureBarberCalendarsInConfig, getGoogleCalendarWebUrl } from '../../connectors/google-calendar/google-calendar-connector.js';
+import { resolveGoogleCalendarAuthPaths } from '../../connectors/google-calendar/google-calendar-auth.js';
+import { createDesktopGoogleCalendarTokenStore } from './google-token-store.js';
 import {
   getConfigStatus,
   loadConfigDraft,
@@ -51,6 +53,13 @@ function getConfigPath(): string {
   return process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json';
 }
 
+async function createCalendarConnector(): Promise<GoogleCalendarConnector> {
+  const authDir = process.env.GOOGLE_AUTH_DIR ?? './.google_auth';
+  const authPaths = resolveGoogleCalendarAuthPaths(authDir);
+  const tokenStore = createDesktopGoogleCalendarTokenStore(authPaths);
+  return GoogleCalendarConnector.create({ paths: authPaths, tokenStore });
+}
+
 function isAllowedExternal(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -61,11 +70,15 @@ function isAllowedExternal(url: string): boolean {
 }
 
 function createWindow(): void {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.seresta.local');
+  }
   mainWindow = new BrowserWindow({
     width: 1040,
     height: 760,
     minWidth: 860,
     minHeight: 640,
+    icon: path.join(__dirname, '../renderer/assets/seresta-app-icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true,
@@ -134,6 +147,70 @@ if (!gotLock) {
     });
     ipcMain.handle(IPC_CHANNELS.googleGetAuthStatus, async () => {
       return service.getCalendarAuthStatus();
+    });
+    ipcMain.handle(IPC_CHANNELS.googleListCalendars, async () => {
+      const connector = await createCalendarConnector();
+      return connector.listCalendars();
+    });
+    ipcMain.handle(IPC_CHANNELS.googleGetCalendar, async (_event, calendarId: unknown) => {
+      if (typeof calendarId !== 'string' || !calendarId.trim()) {
+        throw new Error('calendarId es requerido.');
+      }
+      const connector = await createCalendarConnector();
+      return connector.getCalendarMetadata(calendarId.trim());
+    });
+    ipcMain.handle(IPC_CHANNELS.googleRenameCalendar, async (_event, input: unknown) => {
+      const value = (input ?? {}) as { calendarId?: unknown; summary?: unknown };
+      const calendarId = typeof value.calendarId === 'string' ? value.calendarId.trim() : '';
+      const summary = typeof value.summary === 'string' ? value.summary.trim() : '';
+      if (!calendarId) throw new Error('calendarId es requerido.');
+      if (!summary) throw new Error('El nombre del calendario es requerido.');
+      const connector = await createCalendarConnector();
+      await connector.renameCalendar(calendarId, summary);
+      return { ok: true as const };
+    });
+    ipcMain.handle(IPC_CHANNELS.googleDeleteCalendar, async (_event, input: unknown) => {
+      const value = (input ?? {}) as { calendarId?: unknown; confirmCalendarId?: unknown };
+      const calendarId = typeof value.calendarId === 'string' ? value.calendarId.trim() : '';
+      const confirmCalendarId = typeof value.confirmCalendarId === 'string' ? value.confirmCalendarId.trim() : '';
+      if (!calendarId) throw new Error('calendarId es requerido.');
+      if (confirmCalendarId !== calendarId) {
+        throw new Error('La confirmación no coincide con el calendario a eliminar.');
+      }
+      const connector = await createCalendarConnector();
+      const meta = await connector.getCalendarMetadata(calendarId);
+      if (meta?.primary) {
+        throw new Error('No se puede eliminar el calendario principal de la cuenta.');
+      }
+      await connector.deleteCalendar(calendarId);
+      return { ok: true as const };
+    });
+    ipcMain.handle(IPC_CHANNELS.configLinkBarberCalendar, async (_event, input: unknown) => {
+      const value = (input ?? {}) as { barberId?: unknown; calendarId?: unknown };
+      const barberId = typeof value.barberId === 'string' ? value.barberId.trim() : '';
+      const calendarId = typeof value.calendarId === 'string' ? value.calendarId.trim() : '';
+      if (!barberId) throw new Error('barberId es requerido.');
+      if (!calendarId) throw new Error('calendarId es requerido.');
+
+      const loaded = await loadConfigDraft(getConfigPath());
+      if (!loaded.exists || !loaded.config || typeof loaded.config !== 'object') {
+        throw new Error('No hay configuración para actualizar.');
+      }
+      const config = { ...(loaded.config as unknown as Record<string, unknown>) };
+      const barbers = Array.isArray(config.barberos) ? [...(config.barberos as any[])] : [];
+      const idx = barbers.findIndex((b) => b && typeof b === 'object' && b.id === barberId);
+      if (idx < 0) throw new Error(`No se encontró el barbero "${barberId}".`);
+      const current = { ...(barbers[idx] as Record<string, unknown>) };
+      current.calendarId = calendarId;
+      current.calendarUrl = getGoogleCalendarWebUrl(calendarId);
+      barbers[idx] = current;
+      config.barberos = barbers;
+
+      const result = await saveConfigDraft(getConfigPath(), config);
+      if (!result.valid) {
+        throw new Error(result.error ?? 'No se pudo guardar la configuración.');
+      }
+      return { ok: true as const, calendarId, calendarUrl: getGoogleCalendarWebUrl(calendarId) };
     });
     ipcMain.handle(IPC_CHANNELS.diagnosticsGet, async () => ({
       snapshot: service.getDiagnostics(),

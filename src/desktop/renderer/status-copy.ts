@@ -1,7 +1,20 @@
 import type { ComponentState, DesktopStatusSnapshot, RuntimeUiState } from '../shared/ipc.js';
 
 export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
-export type Mascot = 'saludando' | 'trabajando' | 'pensando';
+
+/** Expresiones disponibles de Seresta en `./assets/seresta-<expresion>.webp`. */
+export type Mascot =
+  | 'saludo'
+  | 'trabajando'
+  | 'feliz'
+  | 'pensando'
+  | 'explicando'
+  | 'error'
+  | 'celebracion';
+
+export function mascotAssetPath(mascot: Mascot): string {
+  return `./assets/seresta-${mascot}.webp`;
+}
 
 export interface BannerCopy {
   tone: Tone;
@@ -11,7 +24,10 @@ export interface BannerCopy {
 }
 
 export function needsCalendarReauth(status: DesktopStatusSnapshot): boolean {
-  return status.components.calendar.action === 'reauthorize-calendar' || status.components.calendar.state === 'action-required';
+  return (
+    status.components.calendar.action === 'reauthorize-calendar' ||
+    status.components.calendar.state === 'action-required'
+  );
 }
 
 /** Mensaje principal: afirma o niega, sin ambigüedad, si Seresta está atendiendo. */
@@ -30,7 +46,7 @@ export function bannerFor(status: DesktopStatusSnapshot): BannerCopy {
         tone: 'success',
         title: 'Todo listo: Seresta está atendiendo',
         subtitle: 'Estoy respondiendo WhatsApp y agendando citas en tu calendario.',
-        mascot: 'trabajando',
+        mascot: 'feliz',
       };
     case 'starting':
       return {
@@ -50,23 +66,24 @@ export function bannerFor(status: DesktopStatusSnapshot): BannerCopy {
       return {
         tone: 'warning',
         title: 'WhatsApp se desconectó',
-        subtitle: 'Ahora no estoy respondiendo. Intento reconectar sola; también puedes pulsar «Reintentar».',
-        mascot: 'pensando',
+        subtitle:
+          'Ahora no estoy respondiendo. Intento reconectar sola; también puedes pulsar «Reintentar».',
+        mascot: 'error',
       };
     case 'error':
       return {
         tone: 'danger',
         title: 'Seresta no está atendiendo',
         subtitle: status.detail,
-        mascot: 'pensando',
+        mascot: 'error',
       };
     case 'stopped':
     default:
       return {
         tone: 'neutral',
         title: 'Seresta está apagada',
-        subtitle: 'Los clientes no reciben respuesta. Pulsa «Iniciar» para empezar a atender.',
-        mascot: 'saludando',
+        subtitle: 'Los clientes no reciben respuesta. Pulsa «Iniciar Seresta» para empezar a atender.',
+        mascot: 'saludo',
       };
   }
 }
@@ -122,17 +139,39 @@ export function transitionToast(
   if (previous === status.state) return null;
   switch (status.state) {
     case 'ready':
-      return { type: 'success', title: 'Seresta está atendiendo', detail: 'WhatsApp y Google Calendar están conectados.' };
+      return {
+        type: 'success',
+        title: 'Seresta está atendiendo',
+        detail: 'WhatsApp y Google Calendar están conectados.',
+      };
     case 'awaiting-whatsapp-link':
-      return { type: 'warning', title: 'Falta vincular WhatsApp', detail: 'Escanea el código QR con el teléfono del negocio.' };
+      return {
+        type: 'warning',
+        title: 'Falta vincular WhatsApp',
+        detail: 'Escanea el código QR con el teléfono del negocio.',
+      };
     case 'disconnected':
-      return { type: 'warning', title: 'WhatsApp se desconectó', detail: 'No estoy respondiendo mientras reconecto.' };
+      return {
+        type: 'warning',
+        title: 'WhatsApp se desconectó',
+        detail: 'No estoy respondiendo mientras reconecto.',
+      };
     case 'error':
       return needsCalendarReauth(status)
-        ? { type: 'warning', title: 'Google Calendar necesita permiso', detail: 'Reconéctalo para seguir agendando.' }
+        ? {
+            type: 'warning',
+            title: 'Google Calendar necesita permiso',
+            detail: 'Reconéctalo para seguir agendando.',
+          }
         : { type: 'error', title: 'Seresta dejó de atender', detail: status.detail };
     case 'stopped':
-      return previous === 'starting' ? null : { type: 'info', title: 'Seresta quedó apagada', detail: 'Los clientes no recibirán respuesta.' };
+      return previous === 'starting'
+        ? null
+        : {
+            type: 'info',
+            title: 'Seresta quedó apagada',
+            detail: 'Los clientes no recibirán respuesta.',
+          };
     case 'starting':
     default:
       return null;

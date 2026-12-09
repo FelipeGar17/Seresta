@@ -9,9 +9,9 @@ import {
   IconLoader2,
   IconPlayerStop,
   IconPlugConnected,
-  IconRobot,
   IconScissors,
   IconSettings,
+  IconSparkles,
 } from '@tabler/icons-preact';
 import type { ComponentChildren } from 'preact';
 import type { RuntimeUiState } from '../api.js';
@@ -29,6 +29,7 @@ export interface SidebarProps {
   configAttention: boolean;
   onSelect(section: NavSection): void;
   onToggleCollapse(): void;
+  onStartTour(): void;
 }
 
 interface NavItemDef {
@@ -101,13 +102,16 @@ export function Sidebar(props: SidebarProps) {
     <aside class="sidebar" aria-label="Menú principal">
       <div class="sidebar-brand">
         <div class="sidebar-brand-left">
-          <div class="sidebar-logo" aria-hidden="true">
-            <IconRobot size={22} />
-          </div>
-          <div class="sidebar-brand-text">
-            <div class="sidebar-brand-title">Seresta</div>
-            <div class="sidebar-brand-sub">Asistente local</div>
-          </div>
+          <img
+            class="sidebar-logo-full"
+            src="./assets/seresta-logo.svg"
+            alt="Seresta"
+          />
+          <img
+            class="sidebar-isotipo-img"
+            src="./assets/seresta-isotipo.svg"
+            alt="Seresta"
+          />
         </div>
         <button
           type="button"
@@ -124,7 +128,7 @@ export function Sidebar(props: SidebarProps) {
         </button>
       </div>
 
-      <nav class="sidebar-nav">
+      <nav class="sidebar-nav" data-tour="sidebar-nav">
         {items.map((item) => {
           const isActive = item.id === props.active;
           return (
@@ -149,6 +153,16 @@ export function Sidebar(props: SidebarProps) {
           );
         })}
       </nav>
+
+      <button
+        type="button"
+        class="sidebar-tour-btn"
+        title="Recorrido interactivo paso a paso con Seresta"
+        onClick={props.onStartTour}
+      >
+        <IconSparkles size={17} aria-hidden="true" />
+        <span class="sidebar-tour-label">Guía interactiva</span>
+      </button>
 
       <div class="sidebar-footer">
         <div class="sidebar-business-name" title={props.businessName}>

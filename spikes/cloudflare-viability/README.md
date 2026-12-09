@@ -149,6 +149,37 @@ fails, the response explicitly reports that manual cleanup may be required.
 Delete the local `.dev.vars` after the test. Do not use this probe for customer
 accounts or real appointments.
 
+## Shared conversation engine in a local Worker
+
+This isolated probe runs the actual `ConversationCoordinator` in Wrangler's
+local Workers runtime, with a synthetic business, in-memory conversation and
+calendar adapters, and a separate local D1 database. D1 stores only probe
+metadata (message ID, business ID, conversation ID, timestamp); it does not
+store message text or the conversation. This verifies Worker compatibility
+and D1 access together, but does not prove durable conversation persistence,
+production load, or cost.
+
+Run these commands from this directory. Keep the probe local; do not use
+`--remote` or deploy this test Worker:
+
+```powershell
+npx wrangler d1 migrations apply seresta-local-engine-probe --local --config wrangler.engine-probe.jsonc
+npx wrangler dev --local --port 8791 --config wrangler.engine-probe.jsonc
+```
+
+In another PowerShell window, send synthetic input and confirm the response
+includes the real engine reply and an incremented D1 row count:
+
+```powershell
+$body = @{ messageId = "probe-001"; message = "Quiero consultar servicios" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8791/probe -ContentType "application/json" -Body $body
+```
+
+The test uses no Meta or Google credentials and sends no WhatsApp messages.
+Because conversation state is in memory, restarting the Worker may lose it;
+a D1-backed `ConversationStore` and durable reservation repository remain
+unproven and must be designed and tested before any production hosting decision.
+
 ## Conversation expiration: Workflow vs D1 + Cron
 
 This isolated comparison uses synthetic conversation IDs and a local-only D1

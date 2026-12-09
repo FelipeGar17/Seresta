@@ -1,5 +1,5 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import {
   ConfigurationError,
   parseBusinessConfig,
@@ -111,6 +111,30 @@ export function validateConfigDraft(input: unknown): ConfigValidationResult {
   }
 }
 
+async function backupConfigBeforeSave(filePath: string): Promise<void> {
+  try {
+    await readFile(filePath, 'utf8');
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code?: string }).code : undefined;
+    if (code === 'ENOENT') return;
+    throw error;
+  }
+
+  const backupDir = join(dirname(filePath), 'backups');
+  await mkdir(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupName = `negocio-${stamp}.json`;
+  await copyFile(filePath, join(backupDir, backupName));
+
+  const entries = (await readdir(backupDir))
+    .filter((file) => file.startsWith('negocio-') && file.endsWith('.json'))
+    .sort();
+  const excess = entries.length - 5;
+  for (let i = 0; i < excess; i += 1) {
+    await unlink(join(backupDir, entries[i])).catch(() => undefined);
+  }
+}
+
 export async function saveConfigDraft(
   filePath: string,
   input: unknown,
@@ -118,6 +142,7 @@ export async function saveConfigDraft(
   const validation = validateConfigDraft(input);
   if (!validation.valid) return validation;
 
+  await backupConfigBeforeSave(filePath);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, `${JSON.stringify(input, null, 2)}\n`, 'utf8');
   return { valid: true };

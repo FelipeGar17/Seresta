@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { RuntimeUiState } from '../api.js';
 import { HoursEditor } from '../components/HoursEditor.js';
+import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
   configToFormDraft,
   createEmptyServiceDraft,
@@ -22,6 +23,8 @@ export interface ConfigViewProps {
   onConsumeAutoAddService(): void;
   onDirtyChange(dirty: boolean): void;
   onSaveConfig(next: JsonObject): Promise<void>;
+  onStartTour(): void;
+  onCelebrate(title: string, subtitle: string): void;
 }
 
 const COMMON_TIMEZONES = [
@@ -172,6 +175,10 @@ export function ConfigView(props: ConfigViewProps) {
       const payload = buildPayload();
       await props.onSaveConfig(payload);
       markDirty(false);
+      props.onCelebrate(
+        '¡Configuración guardada!',
+        'Tus servicios y horarios quedaron listos.',
+      );
       if (props.runtimeState === 'ready') {
         notify.success(
           'Configuración guardada',
@@ -198,7 +205,9 @@ export function ConfigView(props: ConfigViewProps) {
         </div>
       </header>
 
-      <div class="subtabs" role="tablist" aria-label="Secciones de configuración">
+      <SerestaCompanion section="config" onStartTour={props.onStartTour} />
+
+      <div class="subtabs" data-tour="config-tabs" role="tablist" aria-label="Secciones de configuración">
         <button
           type="button"
           role="tab"
@@ -431,7 +440,7 @@ export function ConfigView(props: ConfigViewProps) {
       )}
 
       {/* Barra fija de validación y guardado */}
-      <div class="sticky-save-bar">
+      <div class="sticky-save-bar" data-tour="config-savebar">
         <span class={dirty ? 'text-warn' : 'text-muted'}>
           {dirty ? 'Tienes cambios sin guardar.' : 'Configuración sincronizada con el archivo guardado.'}
         </span>
