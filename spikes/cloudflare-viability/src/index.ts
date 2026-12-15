@@ -1,8 +1,17 @@
+import { parseBusinessConfig } from '../../../src/config/load-config.js';
+import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
+import { IncomingMessageProcessor } from '../../../src/core/messaging/incoming-message-processor.js';
+import { D1ConversationStore } from './d1-conversation-store.js';
+import { D1IncomingMessageStore } from './d1-incoming-message-store.js';
+import { D1ReservationRepository } from './d1-reservation-repository.js';
 import {
   MAX_WEBHOOK_BODY_BYTES,
   WEBHOOK_MESSAGE_ID_RETENTION_MS,
 } from './webhook-policy.js';
-import { parseWebhookEvents } from './webhook-events.js';
+import {
+  matchesTestSender,
+  parseWebhookEvents,
+} from './webhook-events.js';
 
 export interface D1Result {
   success: boolean;
@@ -10,7 +19,7 @@ export interface D1Result {
 }
 
 export interface D1PreparedStatement {
-  bind(...values: string[]): D1PreparedStatement;
+  bind(...values: (string | number | null)[]): D1PreparedStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
   run(): Promise<D1Result>;
@@ -30,6 +39,18 @@ export interface Env {
   DB: D1Database;
   META_WEBHOOK_VERIFY_TOKEN: string;
   META_APP_SECRET: string;
+  TEST_SENDER_ID?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  WHATSAPP_GRAPH_API_VERSION?: string;
+  SERESTA_TEST_BUSINESS_CONFIG?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_REFRESH_TOKEN?: string;
+}
+
+interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -109,6 +130,7 @@ const handleVerification = (request: Request, env: Env): Response => {
 const handleNotification = async (
   request: Request,
   env: Env,
+  context?: WorkerExecutionContext,
 ): Promise<Response> => {
   const contentLength = request.headers.get('content-length');
   if (
@@ -169,6 +191,98 @@ const handleNotification = async (
     }
   }
 
+  const testMessages = events.textMessages.filter(
+    (message) =>
+      env.TEST_SENDER_ID &&
+      env.WHATSAPP_PHONE_NUMBER_ID &&
+      message.phoneNumberId === env.WHATSAPP_PHONE_NUMBER_ID &&
+      matchesTestSender(message, env.TEST_SENDER_ID),
+  );
+
+  if (testMessages.length > 0) {
+    const {
+      WHATSAPP_ACCESS_TOKEN: accessToken,
+      WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
+      WHATSAPP_GRAPH_API_VERSION: graphApiVersion,
+      SERESTA_TEST_BUSINESS_CONFIG: serializedBusinessConfig,
+      GOOGLE_OAUTH_CLIENT_ID: googleClientId,
+      GOOGLE_OAUTH_CLIENT_SECRET: googleClientSecret,
+      GOOGLE_REFRESH_TOKEN: googleRefreshToken,
+    } = env;
+    if (
+      !context ||
+      !accessToken ||
+      !phoneNumberId ||
+      !graphApiVersion ||
+      !serializedBusinessConfig ||
+      !googleClientId ||
+      !googleClientSecret ||
+      !googleRefreshToken
+    ) {
+      return jsonResponse(503, {
+        error: 'The live test integration is missing required configuration.',
+      });
+    }
+
+    try {
+      const businessConfigValue: unknown = JSON.parse(serializedBusinessConfig);
+      const businessConfig = parseBusinessConfig(businessConfigValue);
+      const [
+        { createWorkerCalendarConnector },
+        { createWhatsAppCloudTransport },
+      ] = await Promise.all([
+        import('./google-calendar-worker.js'),
+        import('./whatsapp-cloud-api.js'),
+      ]);
+      const coordinator = new ConversationCoordinator(
+        new D1ConversationStore(env.DB),
+        {
+          reservations: new D1ReservationRepository(env.DB),
+          calendar: createWorkerCalendarConnector({
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+            refreshToken: googleRefreshToken,
+          }),
+        },
+      );
+      const processor = new IncomingMessageProcessor(
+        new D1IncomingMessageStore(env.DB),
+        coordinator,
+        createWhatsAppCloudTransport({
+          accessToken,
+          phoneNumberId,
+          graphApiVersion,
+        }),
+        businessConfig,
+      );
+
+      for (const message of testMessages) {
+        await processor.accept({
+          messageId: message.messageId,
+          contactId: message.senderId,
+          whatsappId: message.senderId,
+          ...(message.phoneNumber
+            ? { customerPhone: message.phoneNumber }
+            : {}),
+          body: message.body,
+          receivedAt: message.receivedAt,
+        });
+      }
+      context.waitUntil(
+        processor.drainPending().catch((error: unknown) => {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.error(`No se pudo completar el procesamiento WhatsApp: ${detail}`);
+        }),
+      );
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(`No se pudo preparar la integración de prueba: ${detail}`);
+      return jsonResponse(503, {
+        error: 'The live test integration could not accept this message.',
+      });
+    }
+  }
+
   return jsonResponse(200, {
     status: 'accepted',
     messageCount: events.messageIds.length,
@@ -196,12 +310,18 @@ const runWebhookMaintenance = async (
 };
 
 const worker = {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    context?: WorkerExecutionContext,
+  ): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname !== '/webhook') return new Response('Not found', { status: 404 });
 
     if (request.method === 'GET') return handleVerification(request, env);
-    if (request.method === 'POST') return handleNotification(request, env);
+    if (request.method === 'POST') {
+      return handleNotification(request, env, context);
+    }
     return new Response('Method not allowed', {
       status: 405,
       headers: { Allow: 'GET, POST' },

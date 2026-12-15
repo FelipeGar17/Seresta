@@ -19,10 +19,13 @@ const IPC_CHANNELS = {
   googleDisconnect: 'google:disconnect',
   googleGetAuthStatus: 'google:get-auth-status',
   googleListCalendars: 'google:list-calendars',
+  googleCreateCalendar: 'google:create-calendar',
   googleGetCalendar: 'google:get-calendar',
   googleRenameCalendar: 'google:rename-calendar',
   googleDeleteCalendar: 'google:delete-calendar',
   configLinkBarberCalendar: 'config:link-barber-calendar',
+  calendarVerify: 'calendar:verify',
+  calendarCreateForBarber: 'calendar:create-for-barber',
 };
 
 contextBridge.exposeInMainWorld('seresta', {
@@ -42,10 +45,13 @@ contextBridge.exposeInMainWorld('seresta', {
   disconnectGoogle: () => ipcRenderer.invoke(IPC_CHANNELS.googleDisconnect),
   getGoogleAuthStatus: () => ipcRenderer.invoke(IPC_CHANNELS.googleGetAuthStatus),
   listGoogleCalendars: () => ipcRenderer.invoke(IPC_CHANNELS.googleListCalendars),
+  createGoogleCalendar: (input) => ipcRenderer.invoke(IPC_CHANNELS.googleCreateCalendar, input),
   getGoogleCalendar: (calendarId) => ipcRenderer.invoke(IPC_CHANNELS.googleGetCalendar, calendarId),
   renameGoogleCalendar: (input) => ipcRenderer.invoke(IPC_CHANNELS.googleRenameCalendar, input),
   deleteGoogleCalendar: (input) => ipcRenderer.invoke(IPC_CHANNELS.googleDeleteCalendar, input),
   linkBarberCalendar: (input) => ipcRenderer.invoke(IPC_CHANNELS.configLinkBarberCalendar, input),
+  verifyBarberCalendars: () => ipcRenderer.invoke(IPC_CHANNELS.calendarVerify),
+  createBarberCalendar: (input) => ipcRenderer.invoke(IPC_CHANNELS.calendarCreateForBarber, input),
   onStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on(IPC_CHANNELS.runtimeStatus, listener);

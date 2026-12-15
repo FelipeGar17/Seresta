@@ -59,6 +59,66 @@ D1 still has only `webhook_messages`. The owner-created staging D1 and Worker
 have been deployed; the deployment does not include business routing, booking,
 outbound messaging, or status reconciliation.
 
+### Controlled live booking integration (prepared, not deployed)
+
+The staging Worker now has a separate, controlled integration path that
+connects the shared conversation coordinator to staging D1, Google Calendar
+REST, and WhatsApp Cloud API. It processes only text messages whose
+`phone_number_id` and sender match the configured test allowlist. It validates
+Meta's webhook signature, persists the webhook message ID and incoming message
+before acknowledging, then schedules processing with `ctx.waitUntil()`. This
+is a one-sender pilot, not a durable multi-user consumer: `waitUntil()` does
+not replace a queue/outbox with leases and recovery.
+
+The integration code has not been deployed and no real Meta or Google API calls
+have been made. The remote staging D1 migrations `0002`,
+`0003_business_directory_and_selection.sql`, and
+`0004_live_booking_engine.sql` were applied on 14 Dec 2026; Wrangler confirmed
+there are no remaining migrations to apply. This changes only the database
+schema and does not deploy the Worker or invoke external APIs. Before applying
+any future migration, inspect the remote state from this directory:
+
+```powershell
+npx wrangler d1 migrations list seresta-webhook-staging --remote --config .\wrangler.webhook-staging.jsonc
+```
+
+Review the output before applying migrations. Do not edit the existing Meta
+callback URL or deploy until the remote migration state and all required
+Cloudflare secrets have been checked. Configure these secrets in the
+Cloudflare dashboard; never put their values in chat, the repository, or
+command history:
+
+```text
+TEST_SENDER_ID
+WHATSAPP_PHONE_NUMBER_ID
+WHATSAPP_ACCESS_TOKEN
+SERESTA_TEST_BUSINESS_CONFIG
+GOOGLE_OAUTH_CLIENT_ID
+GOOGLE_OAUTH_CLIENT_SECRET
+GOOGLE_REFRESH_TOKEN
+META_WEBHOOK_VERIFY_TOKEN
+META_APP_SECRET
+```
+
+`SERESTA_TEST_BUSINESS_CONFIG` must be a dedicated test-business JSON accepted
+by `parseBusinessConfig`; do not copy private production configuration. Confirm
+that Graph API `v27.0` is enabled for the Meta app before sending a real
+message. After remote migrations, secrets, and dry-run are verified, deploy
+only this staging configuration:
+
+```powershell
+npx wrangler deploy --config .\wrangler.webhook-staging.jsonc
+```
+
+Keep the existing webhook callback URL and verify it after deployment. Test
+one message at a time from the allowlisted sender, then verify the reply and
+calendar event before testing cancellation. Stop if Meta returns an error or
+Calendar fails; do not broaden the allowlist or test with other contacts.
+Incoming message bodies, replies, and booking data are persisted by the
+current D1 adapters without a completed retention policy, so this staging
+integration must not receive other people's real data or be treated as
+production.
+
 The local D1 business directory stores synthetic business configuration through
 an injected config codec. The processor can persist a city choice, explicit
 local confirmation, and a ten-minute active-local selection using only the
@@ -152,12 +212,17 @@ accounts or real appointments.
 ## Shared conversation engine in a local Worker
 
 This isolated probe runs the actual `ConversationCoordinator` in Wrangler's
-local Workers runtime, with a synthetic business, in-memory conversation and
-calendar adapters, and a separate local D1 database. D1 stores only probe
-metadata (message ID, business ID, conversation ID, timestamp); it does not
-store message text or the conversation. This verifies Worker compatibility
-and D1 access together, but does not prove durable conversation persistence,
-production load, or cost.
+local Workers runtime, with a synthetic business, D1-backed conversation and
+reservation repositories, a D1-backed inbox using the shared
+`IncomingMessageProcessor`, an in-memory calendar adapter, and a separate
+local D1 database. Its outbound transport only captures reply text in memory;
+it never sends a message. The probe also writes synthetic run metadata.
+Conversation payloads include synthetic message text and WhatsApp identifiers
+because the shared coordinator contract needs its context; the inbox clears
+those fields after simulated delivery. Never use real contacts or messages
+with this probe. Restarting Wrangler between requests verifies that the
+conversation state is read back from local D1. This does not prove production
+privacy controls, load, or cost.
 
 Run these commands from this directory. Keep the probe local; do not use
 `--remote` or deploy this test Worker:
@@ -167,18 +232,39 @@ npx wrangler d1 migrations apply seresta-local-engine-probe --local --config wra
 npx wrangler dev --local --port 8791 --config wrangler.engine-probe.jsonc
 ```
 
-In another PowerShell window, send synthetic input and confirm the response
-includes the real engine reply and an incremented D1 row count:
+In another PowerShell window, send a synthetic booking request and inspect the
+coordinator reply:
 
 ```powershell
-$body = @{ messageId = "probe-001"; message = "Quiero consultar servicios" } | ConvertTo-Json
+$body = @{ messageId = "probe-001"; message = "Quiero reservar un corte" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8791/probe -ContentType "application/json" -Body $body
+```
+
+Stop and restart Wrangler without clearing its local D1 state, then continue
+the same synthetic conversation using the same fixed probe contact:
+
+```powershell
+$body = @{ messageId = "probe-002"; message = "mañana" } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri http://localhost:8791/probe -ContentType "application/json" -Body $body
 ```
 
 The test uses no Meta or Google credentials and sends no WhatsApp messages.
-Because conversation state is in memory, restarting the Worker may lose it;
-a D1-backed `ConversationStore` and durable reservation repository remain
-unproven and must be designed and tested before any production hosting decision.
+It validates D1-backed queue processing, conversation restoration and the
+reservation repository against local SQLite semantics. It does not prove that
+the deployed staging Worker is connected, that D1 contention behaves
+identically under production load, or that appointments are synchronized with
+Google Calendar. The shared inbox contract has no lease owner or fencing token:
+`recoverInterrupted()` is only safe in this controlled single-consumer probe.
+Do not use it as multi-isolate production recovery until claim leases and stale
+worker result protection are designed in the provider-neutral contract.
+
+Local result (9 Dec 2026): after the first synthetic booking request, Wrangler
+was stopped and restarted without clearing local D1. The next request retained
+the same conversation ID and selected service, advanced from `collecting-date`
+to `collecting-time`, and returned availability through the capture-only
+transport. The inbox cleared its message content after simulated delivery; the
+conversation retains synthetic context. No reservation was created and no
+external service was called.
 
 ## Conversation expiration: Workflow vs D1 + Cron
 
@@ -304,10 +390,9 @@ ID.
 
 ## Safety and limitations
 
-- The test Worker acknowledges webhook messages after D1 ID persistence; it
-  recognizes text payloads in memory but does not run the conversation engine
-  or send replies. Status notifications are counted, not persisted or
-  reconciled.
+- The already-deployed staging Worker remains the old webhook-only version
+  until the controlled live booking integration is deliberately migrated and
+  deployed. Status notifications are counted, not persisted or reconciled.
   - The webhook Worker has a daily local/remote Cron configuration for retention,
     but remote deployment and scheduling have not been tested. The 5 MiB request
     cap is a spike safeguard and should be checked against observed Meta test
@@ -321,6 +406,8 @@ ID.
   deployed or reused in production.
 - OAuth requires a separately authorized Google test account and secure,
   local-only credentials. No test credentials belong in this repository.
-- Never deploy this spike remotely or use the provided Meta test token in
-  automated tests. The production integration requires a reviewed security,
-  privacy, retention, retry, and operational design.
+- Do not deploy the isolated OAuth, engine, expiration, or synthetic routes.
+  Only the controlled `wrangler.webhook-staging.jsonc` integration may be
+  deployed for the explicitly authorized single-sender pilot. The production
+  integration still requires reviewed security, privacy, retention, retry,
+  and operational designs. Never use real credentials in automated tests.

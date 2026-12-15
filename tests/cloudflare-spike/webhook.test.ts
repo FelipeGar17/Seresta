@@ -6,6 +6,7 @@ import worker, {
 } from '../../spikes/cloudflare-viability/src/index.js';
 import { MAX_WEBHOOK_BODY_BYTES } from '../../spikes/cloudflare-viability/src/webhook-policy.js';
 import {
+  matchesTestSender,
   parseWebhookEvents,
   toIncomingConversationMessage,
 } from '../../spikes/cloudflare-viability/src/webhook-events.js';
@@ -155,6 +156,58 @@ const makeEnv = (): {
 };
 
 describe('Cloudflare webhook viability spike', () => {
+  it('keeps the business-scoped sender ID and phone number for safe replies', () => {
+    const payload: unknown = JSON.parse(
+      payloadWithMessage('wamid.business-scoped-sender'),
+    );
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      !('entry' in payload) ||
+      !Array.isArray(payload.entry)
+    ) {
+      throw new Error('Expected a webhook entry');
+    }
+    const [entry] = payload.entry;
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      !('changes' in entry) ||
+      !Array.isArray(entry.changes)
+    ) {
+      throw new Error('Expected webhook changes');
+    }
+    const [change] = entry.changes;
+    if (
+      typeof change !== 'object' ||
+      change === null ||
+      !('value' in change) ||
+      typeof change.value !== 'object' ||
+      change.value === null ||
+      !('messages' in change.value) ||
+      !Array.isArray(change.value.messages)
+    ) {
+      throw new Error('Expected webhook messages');
+    }
+    const [message] = change.value.messages;
+    if (typeof message !== 'object' || message === null) {
+      throw new Error('Expected a webhook message');
+    }
+    Object.assign(message, { from_user_id: 'US.1234567890abc' });
+
+    const parsed = parseWebhookEvents(payload);
+    const textMessage = parsed.textMessages[0];
+    expect(textMessage).toMatchObject({
+      senderId: 'US.1234567890abc',
+      phoneNumber: '15551111111',
+      phoneNumberId: 'synthetic-phone-number',
+    });
+    if (!textMessage) throw new Error('Expected a normalized text message');
+    expect(matchesTestSender(textMessage, '+1 555 111 1111')).toBe(true);
+    expect(matchesTestSender(textMessage, 'US.1234567890abc')).toBe(true);
+    expect(matchesTestSender(textMessage, '+1 555 999 9999')).toBe(false);
+  });
+
   it('answers Meta subscription verification only with the configured token', async () => {
     const { env } = makeEnv();
     const valid = await worker.fetch(
@@ -258,6 +311,7 @@ describe('Cloudflare webhook viability spike', () => {
       business: syntheticBusiness,
       contactId: '15551111111',
       whatsappId: '15551111111',
+      customerPhone: '15551111111',
       messageId: 'wamid.synthetic-core-contract',
       receivedAt: new Date(1_794_500_000_000),
       message: 'Synthetic test message',

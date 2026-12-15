@@ -17,10 +17,13 @@
   googleDisconnect: 'google:disconnect',
   googleGetAuthStatus: 'google:get-auth-status',
   googleListCalendars: 'google:list-calendars',
+  googleCreateCalendar: 'google:create-calendar',
   googleGetCalendar: 'google:get-calendar',
   googleRenameCalendar: 'google:rename-calendar',
   googleDeleteCalendar: 'google:delete-calendar',
   configLinkBarberCalendar: 'config:link-barber-calendar',
+  calendarVerify: 'calendar:verify',
+  calendarCreateForBarber: 'calendar:create-for-barber',
 } as const;
 
 export type RuntimeUiState =
@@ -37,7 +40,7 @@ export interface ComponentStatus {
   state: ComponentState;
   label: string;
   detail: string;
-  action?: 'retry' | 'reauthorize-calendar';
+  action?: 'retry' | 'reauthorize-calendar' | 'open-barbers';
   actionLabel?: string;
 }
 
@@ -52,6 +55,15 @@ export interface DesktopStatusSnapshot {
   };
   businessName?: string;
   calendarId?: string;
+  missingCalendars?: MissingCalendarSummary[];
+}
+
+export interface MissingCalendarSummary {
+  calendarId?: string;
+  barberId?: string;
+  barberName?: string;
+  status?: number;
+  reason?: string;
 }
 
 export interface DiagnosticEvent {
@@ -103,6 +115,16 @@ export interface GoogleCalendarListItemDto {
   timeZone?: string;
 }
 
+export interface CreateGoogleCalendarInput {
+  summary: string;
+  timeZone?: string;
+}
+
+export interface CreateGoogleCalendarResult {
+  id: string;
+  calendarUrl: string;
+}
+
 export interface RenameGoogleCalendarInput {
   calendarId: string;
   summary: string;
@@ -116,4 +138,33 @@ export interface DeleteGoogleCalendarInput {
 export interface LinkBarberCalendarInput {
   barberId: string;
   calendarId: string;
+}
+
+export type CalendarCheckState = 'ok' | 'missing' | 'forbidden' | 'error' | 'unlinked';
+
+export interface CalendarCheckItem {
+  barberId: string;
+  barberName: string;
+  calendarId: string;
+  state: CalendarCheckState;
+  message?: string;
+}
+
+export interface CalendarCheckResult {
+  checkedAt: string;
+  items: CalendarCheckItem[];
+}
+
+export interface CreateBarberCalendarInput {
+  barberId: string;
+}
+
+export interface CreateBarberCalendarResult {
+  ok: boolean;
+  barberId: string;
+  calendarId?: string;
+  calendarUrl?: string;
+  shared?: boolean;
+  shareError?: string;
+  error?: string;
 }

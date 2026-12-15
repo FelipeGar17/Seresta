@@ -1,3 +1,4 @@
 .dev.vars*
 .env.staging
+.env.google-calendar-probe
 .wrangler/

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { api, errorMessage } from './api.js';
 import type { DesktopStatusSnapshot, RuntimeUiState } from './api.js';
 import { CelebrationOverlay } from './components/CelebrationOverlay.js';
 import type { CelebrationState } from './components/CelebrationOverlay.js';
+import { FirstRunWizard } from './components/FirstRunWizard.js';
 import { Sidebar } from './components/Sidebar.js';
 import type { NavSection } from './components/Sidebar.js';
-import { readBusinessName } from './config-model.js';
+import { readBarbers, readBusinessName, todayInTimeZone, readTimeZone } from './config-model.js';
 import { useBusinessConfig, useDiagnosticEvents, useRuntimeStatus } from './hooks.js';
 import { confirmAction, notify } from './notify.js';
-import { transitionToast } from './status-copy.js';
+import { hasCalendarProblem, transitionToast } from './status-copy.js';
 import { hasSeenWelcomeTour, startSerestaTour } from './tour.js';
 import { BarbersView } from './views/BarbersView.js';
 import { ConfigView } from './views/ConfigView.js';
@@ -145,6 +147,20 @@ export function App() {
     }
   }
 
+  const handleFirstRunFinish = useCallback(
+    async (options: { startRuntime: boolean }) => {
+      setFirstRunDismissed(true);
+      setSection('dashboard');
+      if (!options.startRuntime) return;
+      try {
+        await api.startRuntime();
+      } catch (error) {
+        notify.error('No se pudo iniciar Seresta', errorMessage(error));
+      }
+    },
+    [],
+  );
+
   const businessName =
     readBusinessName(businessConfig.config) ??
     status.businessName ??
@@ -155,6 +171,16 @@ export function App() {
     businessConfig.status && (!businessConfig.status.exists || !businessConfig.status.valid),
   );
 
+  const todayIso = todayInTimeZone(readTimeZone(businessConfig.config));
+  const hasUnlinkedActiveBarber = readBarbers(businessConfig.config, todayIso).some(
+    (b) => b.active && (!b.calendarId || b.calendarId === 'pending-calendar'),
+  );
+  const barbersAttention: 'warning' | 'danger' | null = hasCalendarProblem(status)
+    ? 'danger'
+    : hasUnlinkedActiveBarber
+      ? 'warning'
+      : null;
+
   return (
     <div class={`app-shell ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
       <Sidebar
@@ -162,6 +188,7 @@ export function App() {
         collapsed={sidebarCollapsed}
         businessName={businessName}
         runtimeState={status.state}
+        barbersAttention={barbersAttention}
         connectionsAttention={computeConnectionsAttention(status)}
         configAttention={configAttention}
         onSelect={(next) => void requestSectionChange(next)}
@@ -230,49 +257,13 @@ export function App() {
       </main>
 
       {showFirstRun && (
-        <div class="first-run-overlay" role="dialog" aria-modal="true" aria-label="Configuración inicial">
-          <div class="first-run-card">
-            <div class="first-run-card-head">
-              <img class="first-run-mascot" src="./assets/seresta-saludando.png" alt="" aria-hidden="true" />
-              <div>
-                <p class="eyebrow">Bienvenido a Seresta</p>
-                <h2 class="first-run-title">Configuración inicial</h2>
-                <p class="view-subtitle">
-                  Antes de iniciar, configura lo básico de tu negocio. Solo te tomará unos minutos.
-                </p>
-              </div>
-            </div>
-
-            <ol class="first-run-steps">
-              <li><strong>Negocio:</strong> nombre, zona horaria y datos generales.</li>
-              <li><strong>Servicios:</strong> nombre, duración y precio.</li>
-              <li><strong>Horarios:</strong> días y franjas de atención.</li>
-              <li><strong>Barberos:</strong> equipo y calendarios.</li>
-              <li><strong>Conexiones:</strong> conecta Google Calendar y WhatsApp.</li>
-            </ol>
-
-            <div class="btn-row first-run-actions">
-              <button
-                type="button"
-                class="btn btn-primary btn-lg"
-                onClick={() => {
-                  setFirstRunDismissed(true);
-                  setConfigTab('general');
-                  void requestSectionChange('config');
-                }}
-              >
-                Configuración inicial
-              </button>
-              <button
-                type="button"
-                class="btn"
-                onClick={() => setFirstRunDismissed(true)}
-              >
-                Más tarde
-              </button>
-            </div>
-          </div>
-        </div>
+        <FirstRunWizard
+          config={businessConfig.config}
+          onSaveConfig={businessConfig.save}
+          onReloadConfig={businessConfig.reload}
+          onFinish={(options) => void handleFirstRunFinish(options)}
+          onDismiss={() => setFirstRunDismissed(true)}
+        />
       )}
 
       <CelebrationOverlay celebration={celebration} onDismiss={dismissCelebration} />

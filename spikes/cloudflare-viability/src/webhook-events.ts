@@ -7,6 +7,8 @@ type WebhookMessageRecord = Record<string, unknown>;
 export interface NormalizedTextMessage {
   messageId: string;
   senderId: string;
+  phoneNumber?: string;
+  phoneNumberId?: string;
   receivedAt: Date;
   body: string;
 }
@@ -26,10 +28,28 @@ export const toIncomingConversationMessage = (
   business,
   contactId: message.senderId,
   whatsappId: message.senderId,
+  ...(message.phoneNumber ? { customerPhone: message.phoneNumber } : {}),
   messageId: message.messageId,
   receivedAt: message.receivedAt,
   message: stripRoutingCode(message.body),
 });
+
+const normalizeSenderId = (value: string): string =>
+  /^[A-Z]{2}\./u.test(value)
+    ? value
+    : value.replace(/\D/gu, '');
+
+export const matchesTestSender = (
+  message: NormalizedTextMessage,
+  allowedSenderId: string,
+): boolean => {
+  const allowed = normalizeSenderId(allowedSenderId);
+  return (
+    normalizeSenderId(message.senderId) === allowed ||
+    (message.phoneNumber !== undefined &&
+      normalizeSenderId(message.phoneNumber) === allowed)
+  );
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -86,6 +106,12 @@ export const parseWebhookEvents = (payload: unknown): ParsedWebhookEvents => {
       const { messages, statuses } = change.value;
       if (Array.isArray(statuses)) statusCount += statuses.length;
       if (!Array.isArray(messages)) continue;
+      const metadata = isRecord(change.value.metadata)
+        ? change.value.metadata
+        : undefined;
+      const phoneNumberId = isNonEmptyString(metadata?.phone_number_id)
+        ? metadata.phone_number_id
+        : undefined;
 
       for (const candidate of messages) {
         if (!isRecord(candidate)) {
@@ -123,6 +149,10 @@ export const parseWebhookEvents = (payload: unknown): ParsedWebhookEvents => {
         textMessages.push({
           messageId: message.id,
           senderId,
+          ...(isNonEmptyString(message.from)
+            ? { phoneNumber: message.from }
+            : {}),
+          ...(phoneNumberId ? { phoneNumberId } : {}),
           receivedAt: timestamp,
           body: text,
         });

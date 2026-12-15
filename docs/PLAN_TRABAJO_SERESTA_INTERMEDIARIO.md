@@ -1,10 +1,12 @@
 # Plan de trabajo: Seresta Intermediario
 
 **Estado:** Fase 0 cerrada por el Product Owner el 8 de diciembre de 2026;
-Fase 1 en progreso. El spike Cloudflare y el procesamiento sintético avanzan;
-no hay una integración de producto lista para clientes ni una decisión de
+Fase 1 en progreso. Se prepara una prueba vertical controlada sobre el Worker
+y D1 de staging con WhatsApp Cloud API, el núcleo conversacional y Google
+Calendar. La integración aún no se ha desplegado ni se ha probado con APIs
+reales; no hay una integración lista para clientes ni una decisión de
 alojamiento de producción.
-**Última actualización:** 8 de diciembre de 2026
+**Última actualización:** 15 de diciembre de 2026
 **Alcance:** producto 2 de Seresta. Este documento registra decisiones de
 producto, dependencias, entregables y criterios de aceptación. El trabajo se
 implementará y aceptará fase por fase; la arquitectura de producción sigue
@@ -273,6 +275,34 @@ multi-negocio lista para alojarse:
 La suite observada durante la auditoría anterior pasó **824 pruebas en 46
 archivos**, y `npm run build` pasó. El árbol de trabajo ya estaba modificado.
 Este documento no cambia ni revierte esos cambios.
+
+### Estado de la prueba vertical controlada
+
+El Worker de staging ahora tiene código local para componer el coordinador
+compartido con adaptadores D1, Google Calendar REST y WhatsApp Cloud API. El
+procesamiento está restringido al remitente y `phone_number_id` de prueba.
+Conserva el ID de WhatsApp como identidad del chat y el número de teléfono por
+separado cuando Meta lo entrega. El webhook valida la firma y persiste el ID y
+el mensaje antes de responder; el trabajo se programa con `waitUntil`.
+
+La integración no está desplegada y todavía no se han llamado APIs reales de
+Meta o Google. Las migraciones remotas `0002`, `0003` y `0004` se aplicaron el
+14 de diciembre de 2026; Wrangler confirmó que no quedan migraciones
+pendientes. Esto solo modificó el esquema D1. El `waitUntil` y la cola D1
+actual solo son adecuados para esta prueba secuencial de un remitente:
+no ofrecen por sí solos recuperación durable multiusuario, leases ni fencing.
+Los cuerpos de mensajes y respuestas permanecen en D1 sin una política de
+retención implementada, por lo que no debe recibir datos de terceros ni usarse
+como servicio de producción.
+
+Validación local reciente: `npm run build` y las pruebas focalizadas del
+webhook/transporte de WhatsApp pasan. Esto verifica compilación y contratos,
+no disponibilidad real de las credenciales, permisos de Google/Meta ni el
+comportamiento desplegado. El siguiente paso operativo es consultar el estado
+de migraciones de la D1 remota antes de aplicar cambios o desplegar; conservar
+la URL de callback existente y configurar secretos únicamente desde el
+dashboard de Cloudflare. El procedimiento paso a paso está en el README del
+spike.
 
 ## 6. Arquitectura objetivo a evaluar
 
@@ -1437,6 +1467,45 @@ obtenidos hasta ahora se registran por separado en la sección de avances.
   procesamiento durable de mensajes, persistencia conversacional en D1 y
   adaptador de envío Cloud API en local/sintético. Un despliegue o envío desde
   Seresta requiere autorización aparte.
+
+### Registro de avance — 9 de diciembre de 2026
+
+- **Persistencia D1 del motor (solo local):** se añadieron adaptadores D1 para
+  `ConversationStore` y `ReservationRepository`, con una migración aislada del
+  probe. La prueba de Wrangler recibió una solicitud sintética de reserva,
+  reinició el Worker y continuó la misma conversación desde D1: conservó el ID,
+  el servicio seleccionado y avanzó de `collecting-date` a `collecting-time`.
+  La agenda externa sigue simulada en memoria; no se creó una cita ni se llamó
+  a Meta o Google. La migración se aplicó únicamente a la base local de Wrangler.
+- **Colisiones e idempotencia de reservas:** pruebas contra SQLite local
+  verifican que un reintento equivalente reutiliza la reserva provisional, un
+  mismo ID con contenido distinto se rechaza, los intervalos solapados del
+  mismo barbero se bloquean y otro barbero puede usar ese horario. Esto valida
+  el contrato y SQL local, no concurrencia o carga de D1 remoto.
+- **Bandeja durable sintética:** `D1IncomingMessageStore` implementa el contrato
+  compartido `IncomingMessageStore`; el probe procesa mensajes con el
+  `IncomingMessageProcessor` existente y usa un transporte que solo captura la
+  respuesta. Tras un reinicio de Wrangler, una nueva entrada conservó el
+  contexto conversacional. Una prueba adicional recupera una fila marcada
+  `processing` y completa el flujo por el procesador compartido; el envío sigue
+  siendo simulado.
+- **Portabilidad:** los tres adaptadores D1 están en `spikes/`; implementan los
+  contratos compartidos `ConversationStore`, `ReservationRepository` e
+  `IncomingMessageStore`. El coordinador y el procesador no importan D1 ni
+  Workers; otro alojamiento puede sustituir adaptadores y composición.
+- **Validación:** pruebas focalizadas D1 5/5, build pasa y la suite completa
+  pasa 958/958 con `npm test -- --maxWorkers=4`. La ejecución predeterminada
+  tuvo un timeout de 5 s en una prueba del coordinador; aislada pasó. `git diff
+  --check` pasa, con avisos LF/CRLF en archivos ajenos. No se desplegó código
+  ni se modificó el Worker de staging.
+- **Privacidad y alcance:** el probe persiste el JSON de conversación, que
+  incluye texto e identificadores sintéticos porque el coordinador compartido
+  requiere ese contexto. No usar mensajes ni contactos reales. Antes de
+  conectar webhooks reales se debe decidir minimización, protección y
+  retención de datos. El contrato de bandeja aún no define arrendamiento ni
+  token de cercado: `recoverInterrupted()` no distingue un trabajador activo
+  de uno caído. Antes de un Worker multi-instancia hacen falta recuperación
+  segura, garantías de orden y una política de entrega/reintentos.
 
 ### Cierre de Fase 0 — 8 de diciembre de 2026
 

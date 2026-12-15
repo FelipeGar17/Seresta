@@ -18,6 +18,7 @@ import {
   getScheduleRejectionReply,
   getSelectableServices,
 } from './booking-replies.js';
+import { resolveContextualAmbiguousTime, withClarifiedTime } from './booking-changes.js';
 import { validateScheduleWithCalendar } from './booking-flow.js';
 import { mergeReservationData } from './reservation-progress.js';
 import {
@@ -158,9 +159,15 @@ export async function handleAvailabilityInquiry(
       business.timezone,
     );
   }
-  const data = mergeReservationData(
-    isContinuation ? conversation.data : {},
-    incomingData,
+  const clarifiedIncoming = isContinuation
+    ? withClarifiedTime(conversation.data, incomingData, intake)
+    : incomingData;
+  const data = resolveContextualAmbiguousTime(
+    mergeReservationData(
+      isContinuation ? conversation.data : {},
+      clarifiedIncoming,
+    ),
+    business,
   );
   delete data.customerName;
   delete data.startsAt;

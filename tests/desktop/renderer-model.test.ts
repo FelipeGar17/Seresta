@@ -9,11 +9,17 @@ import {
   isBusinessClosedOn,
   readBarbers,
   withBarberActive,
+  withBarberCalendarUnlinked,
   withBarberClosure,
   withBusinessClosure,
 } from '../../src/desktop/renderer/config-model.js';
 import type { JsonObject } from '../../src/desktop/renderer/config-model.js';
-import { bannerFor, mascotAssetPath, transitionToast } from '../../src/desktop/renderer/status-copy.js';
+import {
+  bannerFor,
+  mascotAssetPath,
+  needsCalendarReauth,
+  transitionToast,
+} from '../../src/desktop/renderer/status-copy.js';
 import type { DesktopStatusSnapshot } from '../../src/desktop/shared/ipc.js';
 
 function sampleRawConfig(): JsonObject {
@@ -170,6 +176,23 @@ describe('desktop renderer config-model', () => {
     expect(formatted.toLowerCase()).toContain('lunes');
     expect(formatted).toContain('7');
   });
+
+  it('desvincula el calendario de un barbero y reasigna el calendarId raíz si apuntaba al eliminado', () => {
+    const raw: JsonObject = {
+      ...sampleRawConfig(),
+      calendarId: 'cal-carlos@group.calendar.google.com',
+    };
+
+    const afterCarlosUnlinked = withBarberCalendarUnlinked(raw, 'carlos');
+    const barbers1 = readBarbers(afterCarlosUnlinked, '2026-12-07');
+    expect(barbers1.find((b) => b.id === 'carlos')?.calendarId).toBeUndefined();
+    expect(barbers1.find((b) => b.id === 'carlos')?.calendarUrl).toBeUndefined();
+    // El calendarId raíz pasa a Mateo (siguiente barbero activo con calendario).
+    expect(afterCarlosUnlinked.calendarId).toBe('cal-mateo@group.calendar.google.com');
+
+    const afterMateoUnlinked = withBarberCalendarUnlinked(afterCarlosUnlinked, 'mateo');
+    expect(afterMateoUnlinked.calendarId).toBe('');
+  });
 });
 
 describe('desktop renderer status-copy', () => {
@@ -209,5 +232,30 @@ describe('desktop renderer status-copy', () => {
     const toastReady = transitionToast('starting', baseSnapshot('ready'));
     expect(toastReady?.type).toBe('success');
     expect(toastReady?.title).toContain('atendiendo');
+  });
+
+  it('guía a revisar calendarios sin confundirlo con reautorizar Google', () => {
+    const snap = baseSnapshot('error');
+    snap.components.calendar = {
+      state: 'action-required',
+      label: 'Calendario no encontrado',
+      detail: 'El calendario de «Ana» ya no existe.',
+      action: 'open-barbers',
+      actionLabel: 'Revisar calendarios',
+    };
+    snap.missingCalendars = [{ calendarId: 'cal-ana', barberId: 'ana', barberName: 'Ana' }];
+
+    expect(bannerFor(snap).title).toContain('revisa tus calendarios');
+    expect(bannerFor(snap).tone).toBe('warning');
+    expect(needsCalendarReauth(snap)).toBe(false);
+
+    const toast = transitionToast('starting', snap);
+    expect(toast?.type).toBe('warning');
+    expect(toast?.title).toContain('calendarios');
+
+    // Aunque el runtime siga «listo», un calendario desaparecido pide atención.
+    const readyStale = baseSnapshot('ready');
+    readyStale.missingCalendars = snap.missingCalendars;
+    expect(bannerFor(readyStale).tone).toBe('warning');
   });
 });

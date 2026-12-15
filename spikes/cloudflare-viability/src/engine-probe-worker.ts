@@ -1,7 +1,10 @@
 import { parseBusinessConfig } from '../../../src/config/load-config.js';
 import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
+import { IncomingMessageProcessor } from '../../../src/core/messaging/incoming-message-processor.js';
 import { MemoryReservationCalendar } from '../../../src/core/reservations/memory-reservation-calendar.js';
+import { D1ConversationStore } from './d1-conversation-store.js';
+import { D1IncomingMessageStore } from './d1-incoming-message-store.js';
+import { D1ReservationRepository } from './d1-reservation-repository.js';
 
 interface D1Result {
   success: boolean;
@@ -40,6 +43,7 @@ const BUSINESS = parseBusinessConfig({
   ],
   horariosAtencion: {
     wednesday: [{ abreA: '08:00', cierraA: '18:00' }],
+    thursday: [{ abreA: '08:00', cierraA: '18:00' }],
   },
   barberos: [
     {
@@ -49,11 +53,6 @@ const BUSINESS = parseBusinessConfig({
       calendarId: 'synthetic-calendar',
     },
   ],
-});
-
-const conversations = new MemoryConversationStore();
-const coordinator = new ConversationCoordinator(conversations, {
-  calendar: new MemoryReservationCalendar(),
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -97,13 +96,41 @@ const worker = {
       });
     }
 
-    const turn = await coordinator.handleMessage({
-      business: BUSINESS,
+    const coordinator = new ConversationCoordinator(
+      new D1ConversationStore(env.DB),
+      {
+        reservations: new D1ReservationRepository(env.DB),
+        calendar: new MemoryReservationCalendar(),
+      },
+    );
+    const sentReplies: string[] = [];
+    const processor = new IncomingMessageProcessor(
+      new D1IncomingMessageStore(env.DB),
+      coordinator,
+      {
+        async sendMessage(_chatId, body) {
+          sentReplies.push(body);
+        },
+      },
+      BUSINESS,
+    );
+    await processor.accept({
+      messageId: payload.messageId,
       contactId: 'synthetic-contact',
       whatsappId: 'synthetic-whatsapp',
-      messageId: payload.messageId,
-      message: payload.message,
+      body: payload.message,
+      receivedAt: new Date(),
     });
+    await processor.drainPending();
+    await processor.waitForCurrentWork();
+
+    const conversation = await new D1ConversationStore(env.DB).getByContact(
+      BUSINESS.businessId,
+      'synthetic-contact',
+    );
+    if (!conversation) {
+      return jsonResponse(503, { error: 'Could not load probe conversation from D1' });
+    }
 
     const inserted = await env.DB.prepare(
       `INSERT OR IGNORE INTO engine_probe_runs
@@ -113,7 +140,7 @@ const worker = {
       .bind(
         payload.messageId,
         BUSINESS.businessId,
-        turn.conversation.id,
+        conversation.id,
         new Date().toISOString(),
       )
       .run();
@@ -131,9 +158,9 @@ const worker = {
     return jsonResponse(200, {
       status: 'processed',
       businessId: BUSINESS.businessId,
-      conversationId: turn.conversation.id,
-      conversationState: turn.conversation.state,
-      reply: turn.reply,
+      conversationId: conversation.id,
+      conversationState: conversation.state,
+      reply: sentReplies[0] ?? null,
       d1RunCount: count.run_count,
     });
   },

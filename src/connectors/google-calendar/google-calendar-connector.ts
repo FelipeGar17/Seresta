@@ -39,6 +39,37 @@ export interface GoogleCalendarListItem {
   timeZone?: string;
 }
 
+export interface CalendarListEntryInput {
+  id?: string | null;
+  summary?: string | null;
+  primary?: boolean | null;
+  deleted?: boolean | null;
+  accessRole?: string | null;
+  timeZone?: string | null;
+}
+
+/**
+ * Normaliza la lista de Google y descarta entradas en papelera o de solo lectura
+ * (p. ej. festivos o cumpleaños), donde Seresta no podría crear ni borrar citas.
+ */
+export function toCalendarListItems(
+  entries: readonly CalendarListEntryInput[] | null | undefined,
+): GoogleCalendarListItem[] {
+  const items: GoogleCalendarListItem[] = [];
+  for (const entry of entries ?? []) {
+    if (!entry.id || entry.deleted === true) continue;
+    if (entry.accessRole === 'reader' || entry.accessRole === 'freeBusyReader') continue;
+    items.push({
+      id: entry.id,
+      summary: entry.summary ?? entry.id,
+      primary: entry.primary === true,
+      ...(entry.accessRole ? { accessRole: entry.accessRole } : {}),
+      ...(entry.timeZone ? { timeZone: entry.timeZone } : {}),
+    });
+  }
+  return items;
+}
+
 export interface GoogleCalendarApi {
   listBusy(
     calendarId: string,
@@ -67,83 +98,303 @@ export function getGoogleCalendarWebUrl(calendarId: string): string {
 
 export interface EnsureBarberCalendarsResult {
   updated: boolean;
-  config: any;
+  config: Record<string, unknown>;
   created: Array<{ barberId: string; calendarId: string }>;
   errors: Array<{ barberId: string; message: string }>;
 }
 
 export async function ensureBarberCalendarsInConfig(
   connector: GoogleCalendarConnector,
-  config: any,
+  config: unknown,
 ): Promise<EnsureBarberCalendarsResult> {
-  const barbers = Array.isArray(config?.barberos) ? [...config.barberos] : [];
+  const baseConfig: Record<string, unknown> = isConfigRecord(config) ? config : {};
+  const barbers = Array.isArray(baseConfig.barberos)
+    ? baseConfig.barberos.filter(isConfigRecord)
+    : [];
   if (barbers.length === 0) {
-    return { updated: false, config, created: [], errors: [] };
+    return { updated: false, config: baseConfig, created: [], errors: [] };
   }
 
   const created: Array<{ barberId: string; calendarId: string }> = [];
   const errors: Array<{ barberId: string; message: string }> = [];
-  const timeZone = typeof config?.zonaHoraria === 'string' && config.zonaHoraria.trim()
-    ? config.zonaHoraria.trim()
-    : 'UTC';
-  const businessName = typeof config?.nombre === 'string' && config.nombre.trim()
-    ? config.nombre.trim()
-    : 'Negocio';
+  const timeZone = readConfigString(baseConfig, 'zonaHoraria', 'timezone') || 'UTC';
+  const businessName = readConfigString(baseConfig, 'nombre', 'name') || 'Negocio';
 
   let updated = false;
-  const nextBarbers = [];
+  const nextBarbers: Array<Record<string, unknown>> = [];
   for (const barber of barbers) {
-    const next = { ...barber };
-    const calendarId = typeof (next.calendarId ?? next.googleCalendarId) === 'string'
-      ? String(next.calendarId ?? next.googleCalendarId).trim()
-      : '';
+    const next: Record<string, unknown> = { ...barber };
+    const rawCalId = readConfigString(next, 'calendarId', 'googleCalendarId');
+    const calendarId = rawCalId === 'pending-calendar' ? '' : rawCalId;
     if (!calendarId) {
-      const barberName = typeof next.nombre === 'string' && next.nombre.trim()
-        ? next.nombre.trim()
-        : typeof next.name === 'string' && next.name.trim()
-          ? next.name.trim()
-          : String(next.id ?? 'Barbero');
+      const barberName = readConfigString(next, 'nombre', 'name', 'id') || 'Barbero';
+      const barberKey = readConfigString(next, 'id') || barberName;
       try {
         const createdCal = await connector.createSecondaryCalendar(`${businessName} - ${barberName}`, timeZone);
         next.calendarId = createdCal.id;
         next.calendarUrl = getGoogleCalendarWebUrl(createdCal.id);
-        const shareEmail = typeof next.email === 'string' ? next.email.trim() : typeof next.shareEmail === 'string' ? next.shareEmail.trim() : '';
+        const shareEmail = readConfigString(next, 'email', 'shareEmail');
         if (shareEmail) {
           try {
             await connector.setCalendarAcl(createdCal.id, shareEmail, 'writer');
           } catch (error) {
             // Compartir es mejor esfuerzo; el calendario ya fue creado.
             const detail = error instanceof Error ? error.message : String(error);
-            errors.push({ barberId: String(next.id ?? barberName), message: `Calendario creado pero no se pudo compartir: ${detail}` });
+            errors.push({ barberId: barberKey, message: `Calendario creado pero no se pudo compartir: ${detail}` });
           }
         }
-        created.push({ barberId: String(next.id ?? barberName), calendarId: createdCal.id });
+        created.push({ barberId: barberKey, calendarId: createdCal.id });
         updated = true;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        errors.push({ barberId: String(next.id ?? barberName), message: detail });
+        errors.push({ barberId: barberKey, message: detail });
       }
-    } else if (!next.calendarUrl) {
+    } else if (!readConfigString(next, 'calendarUrl')) {
       next.calendarUrl = getGoogleCalendarWebUrl(calendarId);
       updated = true;
     }
     nextBarbers.push(next);
   }
 
-  const nextConfig = { ...config, barberos: nextBarbers };
-  const firstActive = nextBarbers.find((b) => (b.activo ?? b.active ?? true) && (b.calendarId ?? b.googleCalendarId));
-  const mainCal = typeof nextConfig.calendarId === 'string' ? nextConfig.calendarId.trim() : '';
-  if (!mainCal && firstActive) {
-    nextConfig.calendarId = String(firstActive.calendarId ?? firstActive.googleCalendarId);
+  const nextConfig: Record<string, unknown> = { ...baseConfig, barberos: nextBarbers };
+  const firstActive = nextBarbers.find(
+    (b) => (b.activo ?? b.active ?? true) !== false && readConfigString(b, 'calendarId', 'googleCalendarId'),
+  );
+  const mainCal = readConfigString(nextConfig, 'calendarId', 'googleCalendarId');
+  if ((!mainCal || mainCal === 'pending-calendar') && firstActive) {
+    nextConfig.calendarId = readConfigString(firstActive, 'calendarId', 'googleCalendarId');
     updated = true;
   }
 
   return { updated, config: nextConfig, created, errors };
 }
 
+export type CalendarCheckState = 'ok' | 'missing' | 'forbidden' | 'error' | 'unlinked';
+
+export interface CalendarCheckItem {
+  barberId: string;
+  barberName: string;
+  calendarId: string;
+  state: CalendarCheckState;
+  message?: string;
+}
+
+export interface CalendarListEntryLike {
+  id: string;
+  deleted?: boolean;
+}
+
+/** Lector mínimo de calendarios (permite usar dobles en pruebas). */
+export interface CalendarMetadataReader {
+  getCalendarMetadata(calendarId: string): Promise<unknown | null>;
+  listCalendars?(): Promise<CalendarListEntryLike[]>;
+}
+
+export interface BarberCalendarEntry {
+  barberId: string;
+  barberName: string;
+  calendarId: string;
+}
+
+function isConfigRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readConfigString(source: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+/** Barberos activos; `calendarId` queda vacío si aún no tienen calendario. */
+export function listActiveBarbers(config: unknown): BarberCalendarEntry[] {
+  if (!isConfigRecord(config)) return [];
+  // Acepta la configuración en disco (`barberos`) y la normalizada del runtime
+  // (`barbers`) para reutilizar la comprobación al iniciar.
+  const raw = Array.isArray(config.barberos)
+    ? config.barberos
+    : Array.isArray(config.barbers)
+      ? config.barbers
+      : [];
+  const entries: BarberCalendarEntry[] = [];
+  for (const item of raw) {
+    if (!isConfigRecord(item)) continue;
+    const active = item.activo ?? item.active;
+    if (active === false) continue;
+    const barberId = readConfigString(item, 'id');
+    if (!barberId) continue;
+    const rawCalendarId = readConfigString(item, 'calendarId', 'googleCalendarId');
+    entries.push({
+      barberId,
+      barberName: readConfigString(item, 'nombre', 'name') || barberId,
+      calendarId: rawCalendarId === 'pending-calendar' ? '' : rawCalendarId,
+    });
+  }
+  return entries;
+}
+
+/** Barberos activos que ya tienen un calendario vinculado en la configuración. */
+export function listActiveBarberCalendars(config: unknown): BarberCalendarEntry[] {
+  return listActiveBarbers(config).filter((barber) => barber.calendarId !== '');
+}
+
+/**
+ * Comprueba en Google cada calendario de barbero para guiar al dueño cuando uno
+ * fue eliminado, desapareció de su lista o perdió permisos. No modifica la
+ * configuración.
+ */
+export async function checkBarberCalendars(
+  reader: CalendarMetadataReader,
+  config: unknown,
+): Promise<CalendarCheckItem[]> {
+  const barbers = listActiveBarbers(config);
+  if (barbers.length === 0) return [];
+
+  // La lista de calendarios de la cuenta detecta entradas eliminadas que Google
+  // todavía puede resolver por ID (por ejemplo, en la papelera o en caché).
+  let available: Set<string> | undefined;
+  if (reader.listCalendars) {
+    try {
+      available = new Set(
+        (await reader.listCalendars())
+          .filter((item) => item.deleted !== true)
+          .map((item) => item.id),
+      );
+    } catch {
+      // Sin lista, la comprobación por metadatos sigue siendo válida.
+      available = undefined;
+    }
+  }
+
+  const items: CalendarCheckItem[] = [];
+  for (const barber of barbers) {
+    if (!barber.calendarId) {
+      items.push({
+        ...barber,
+        state: 'unlinked',
+        message: 'Este barbero no tiene un calendario vinculado. Crea uno nuevo o vincula uno existente.',
+      });
+      continue;
+    }
+    try {
+      const metadata = await reader.getCalendarMetadata(barber.calendarId);
+      if (!metadata) {
+        items.push({
+          ...barber,
+          state: 'missing',
+          message: 'Google ya no encuentra este calendario; puede haber sido eliminado.',
+        });
+      } else if (available && !available.has(barber.calendarId)) {
+        items.push({
+          ...barber,
+          state: 'missing',
+          message:
+            'Este calendario ya no aparece en tu lista de Google Calendar; puede haber sido eliminado o retirado de la cuenta.',
+        });
+      } else {
+        items.push({ ...barber, state: 'ok' });
+      }
+    } catch (error) {
+      if (error instanceof CalendarAccessError) {
+        items.push({
+          ...barber,
+          state: error.status === 404 ? 'missing' : 'forbidden',
+          message: error.message,
+        });
+      } else {
+        const detail = error instanceof Error ? error.message : String(error);
+        items.push({ ...barber, state: 'error', message: detail });
+      }
+    }
+  }
+  return items;
+}
+
+export interface BarberCalendarWriter {
+  createSecondaryCalendar(summary: string, timeZone: string): Promise<{ id: string }>;
+  setCalendarAcl(calendarId: string, email: string, role?: 'reader' | 'writer'): Promise<void>;
+}
+
+export interface CreateBarberCalendarResult {
+  updated: boolean;
+  config: unknown;
+  calendarId: string;
+  calendarUrl: string;
+  shared: boolean;
+  shareError?: string;
+}
+
+/**
+ * Crea en Google un calendario nuevo para un barbero (decisión explícita del
+ * dueño cuando el anterior desapareció) y devuelve la configuración actualizada.
+ */
+export async function createBarberCalendarInConfig(
+  writer: BarberCalendarWriter,
+  config: unknown,
+  barberId: string,
+): Promise<CreateBarberCalendarResult> {
+  if (!isConfigRecord(config) || !Array.isArray(config.barberos)) {
+    throw new Error('No hay configuración de barberos para actualizar.');
+  }
+  const index = config.barberos.findIndex(
+    (item) => isConfigRecord(item) && readConfigString(item, 'id') === barberId,
+  );
+  if (index < 0) throw new Error(`No se encontró el barbero "${barberId}".`);
+  const barber = config.barberos[index] as Record<string, unknown>;
+  const barberName = readConfigString(barber, 'nombre', 'name') || barberId;
+  const businessName = readConfigString(config, 'nombre', 'name') || 'Negocio';
+  const timeZone = readConfigString(config, 'zonaHoraria', 'timezone') || 'UTC';
+
+  const created = await writer.createSecondaryCalendar(
+    `${businessName} - ${barberName}`,
+    timeZone,
+  );
+  const shareEmail = readConfigString(barber, 'email', 'shareEmail');
+  let shared = false;
+  let shareError: string | undefined;
+  if (shareEmail) {
+    try {
+      await writer.setCalendarAcl(created.id, shareEmail, 'writer');
+      shared = true;
+    } catch (error) {
+      shareError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const previousBarberCalId = readConfigString(barber, 'calendarId', 'googleCalendarId');
+  const nextBarbers = [...config.barberos];
+  nextBarbers[index] = {
+    ...barber,
+    calendarId: created.id,
+    calendarUrl: getGoogleCalendarWebUrl(created.id),
+  };
+  const nextConfig: Record<string, unknown> = { ...config, barberos: nextBarbers };
+  const rootCalId = readConfigString(config, 'calendarId', 'googleCalendarId');
+  if (!rootCalId || rootCalId === 'pending-calendar' || (previousBarberCalId && rootCalId === previousBarberCalId)) {
+    nextConfig.calendarId = created.id;
+  }
+
+  return {
+    updated: true,
+    config: nextConfig,
+    calendarId: created.id,
+    calendarUrl: getGoogleCalendarWebUrl(created.id),
+    shared,
+    ...(shareError ? { shareError } : {}),
+  };
+}
+
 const getHttpStatus = (error: unknown): number | undefined => {
   if (typeof error !== 'object' || error === null) return undefined;
-  if ('code' in error && typeof error.code === 'number') return error.code;
+  if ('status' in error && typeof error.status === 'number') return error.status;
+  if ('code' in error) {
+    if (typeof error.code === 'number') return error.code;
+    if (typeof error.code === 'string' && /^\d{3}$/.test(error.code)) {
+      return Number(error.code);
+    }
+  }
   if ('response' in error && typeof error.response === 'object') {
     const response = error.response;
     if (
@@ -158,14 +409,21 @@ const getHttpStatus = (error: unknown): number | undefined => {
 };
 
 const getGoogleErrorReason = (error: unknown): string | undefined => {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const anyErr = error as any;
-  const errors = anyErr.errors ?? anyErr.response?.data?.error?.errors;
-  if (Array.isArray(errors) && errors[0] && typeof errors[0].reason === 'string') {
-    return errors[0].reason;
+  if (!isConfigRecord(error)) return undefined;
+  const response = isConfigRecord(error.response) ? error.response : undefined;
+  const data = response && isConfigRecord(response.data) ? response.data : undefined;
+  const apiError = data && isConfigRecord(data.error) ? data.error : undefined;
+  const rawErrors = Array.isArray(error.errors)
+    ? error.errors
+    : apiError && Array.isArray(apiError.errors)
+      ? apiError.errors
+      : undefined;
+  if (rawErrors && isConfigRecord(rawErrors[0]) && typeof rawErrors[0].reason === 'string') {
+    return rawErrors[0].reason;
   }
-  const message = anyErr.message ?? anyErr.response?.data?.error?.message;
-  return typeof message === 'string' ? message : undefined;
+  if (typeof error.message === 'string') return error.message;
+  if (apiError && typeof apiError.message === 'string') return apiError.message;
+  return undefined;
 };
 
 export class CalendarAccessError extends Error {
@@ -180,11 +438,23 @@ export class CalendarAccessError extends Error {
   }
 }
 
+function isNotFoundStatus(status: number | undefined): boolean {
+  return status === 404 || status === 410;
+}
+
 function isCalendarNotFound(error: unknown): boolean {
-  if (getHttpStatus(error) !== 404) return false;
+  const status = getHttpStatus(error);
+  if (!isNotFoundStatus(status)) return false;
   const reason = (getGoogleErrorReason(error) ?? '').toLowerCase();
-  // 404 en eventos se maneja aparte; en calendario suele ser notFound con dominio calendar/global
-  return reason.includes('notfound') || reason.includes('not found') || reason.includes('calendar');
+  if (!reason) return true;
+  // 404/410 sobre un recurso de calendario indica que ya no existe o fue eliminado.
+  return (
+    reason.includes('notfound') ||
+    reason.includes('not found') ||
+    reason.includes('deleted') ||
+    reason.includes('gone') ||
+    reason.includes('calendar')
+  );
 }
 
 function wrapCalendarAccessError(error: unknown, calendarId: string, action: string): never {
@@ -282,8 +552,9 @@ const createGoogleCalendarApi = async (
 
       return intervals;
       } catch (error) {
-        // events.list sobre calendario inexistente devuelve 404 (notFound)
-        if (getHttpStatus(error) === 404 || getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        // events.list sobre calendario inexistente o eliminado devuelve 404/410
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status) || status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'consultar disponibilidad');
         }
         throw error;
@@ -294,7 +565,7 @@ const createGoogleCalendarApi = async (
         const response = await calendar.events.get({ calendarId, eventId });
         return toCalendarEvent(response.data);
       } catch (error) {
-        if (getHttpStatus(error) === 404) return null;
+        if (isNotFoundStatus(getHttpStatus(error))) return null;
         throw error;
       }
     },
@@ -306,7 +577,8 @@ const createGoogleCalendarApi = async (
         });
         return toCalendarEvent(response.data);
       } catch (error) {
-        if (getHttpStatus(error) === 404 || getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status) || status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'crear el evento de la cita');
         }
         throw error;
@@ -316,13 +588,13 @@ const createGoogleCalendarApi = async (
       try {
         await calendar.events.delete({ calendarId, eventId });
       } catch (error) {
-        if (getHttpStatus(error) === 404) {
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status)) {
           // Evento inexistente: idempotente. Si fuera el calendario, getHttpStatus
-          // también es 404 pero no podemos distinguir con certeza aquí; tratamos
-          // como éxito para no bloquear cancelaciones/reintentos.
+          // también es 404/410; tratamos como éxito para no bloquear cancelaciones.
           return;
         }
-        if (getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        if (status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'eliminar el evento de la cita');
         }
         throw error;
@@ -348,42 +620,81 @@ const createGoogleCalendarApi = async (
       });
     },
     async listCalendars() {
-      const items: GoogleCalendarListItem[] = [];
+      const candidates: GoogleCalendarListItem[] = [];
       let pageToken: string | undefined;
       do {
         const response = await calendar.calendarList.list({
           maxResults: 250,
-          showDeleted: false,
-          showHidden: false,
+          // Incluye entradas en papelera para descartarlas explícitamente.
+          showDeleted: true,
+          // Incluye calendarios ocultos: siguen siendo válidos si existen y son editables.
+          showHidden: true,
           ...(pageToken ? { pageToken } : {}),
         });
-        for (const item of response.data.items ?? []) {
-          if (!item.id) continue;
-          items.push({
-            id: item.id,
-            summary: item.summary ?? item.id,
-            primary: item.primary === true,
-            ...(item.accessRole ? { accessRole: item.accessRole } : {}),
-            ...(item.timeZone ? { timeZone: item.timeZone } : {}),
-          });
-        }
+        candidates.push(...toCalendarListItems(response.data.items));
         pageToken = response.data.nextPageToken ?? undefined;
       } while (pageToken);
-      return items;
+
+      // Google puede conservar temporalmente en `calendarList.list` un calendario
+      // secundario recién eliminado cuyo recurso `calendars.get` ya responde 404/410.
+      const toProbe = candidates.filter((item) => !item.primary).slice(0, 25);
+      if (toProbe.length === 0) return candidates;
+
+      const deadIds = new Set<string>();
+      await Promise.all(
+        toProbe.map(async (item) => {
+          try {
+            const meta = await calendar.calendars.get({ calendarId: item.id });
+            const raw = meta.data as calendar_v3.Schema$Calendar & { deleted?: boolean | null };
+            if (raw.deleted === true) {
+              deadIds.add(item.id);
+            }
+          } catch (error) {
+            const status = getHttpStatus(error);
+            if (isNotFoundStatus(status) || status === 403) {
+              deadIds.add(item.id);
+            }
+          }
+        }),
+      );
+
+      return deadIds.size === 0
+        ? candidates
+        : candidates.filter((item) => !deadIds.has(item.id));
     },
     async getCalendarMetadata(calendarId) {
       try {
         const response = await calendar.calendars.get({ calendarId });
+        const rawCal = response.data as calendar_v3.Schema$Calendar & { deleted?: boolean | null };
+        if (rawCal.deleted === true) return null;
+
+        // Comprobar también la entrada en la lista personal de la cuenta: si el
+        // dueño eliminó o retiró el calendario en Google Calendar Web, `calendarList.get`
+        // responde 404 o `deleted: true` aunque `calendars.get` aún esté en caché.
+        let primary = false;
+        let accessRole: string | undefined;
+        try {
+          const listEntry = await calendar.calendarList.get({ calendarId });
+          if (listEntry.data.deleted === true) return null;
+          primary = listEntry.data.primary === true;
+          accessRole = listEntry.data.accessRole ?? undefined;
+        } catch (listError) {
+          if (isNotFoundStatus(getHttpStatus(listError))) return null;
+          // Si falla por otra causa transitoria, conservamos el resultado de `calendars.get`.
+        }
+
         const id = response.data.id ?? calendarId;
         return {
           id,
           summary: response.data.summary ?? id,
-          primary: false,
+          primary,
+          ...(accessRole ? { accessRole } : {}),
           ...(response.data.timeZone ? { timeZone: response.data.timeZone } : {}),
         };
       } catch (error) {
-        if (getHttpStatus(error) === 404) return null;
-        if (getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status)) return null;
+        if (status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'consultar el calendario');
         }
         throw error;
@@ -396,7 +707,8 @@ const createGoogleCalendarApi = async (
           requestBody: { summary },
         });
       } catch (error) {
-        if (getHttpStatus(error) === 404 || getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status) || status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'renombrar el calendario');
         }
         throw error;
@@ -406,8 +718,9 @@ const createGoogleCalendarApi = async (
       try {
         await calendar.calendars.delete({ calendarId });
       } catch (error) {
-        if (getHttpStatus(error) === 404) return; // idempotente
-        if (getHttpStatus(error) === 403 || getHttpStatus(error) === 401) {
+        const status = getHttpStatus(error);
+        if (isNotFoundStatus(status)) return; // idempotente
+        if (status === 403 || status === 401) {
           wrapCalendarAccessError(error, calendarId, 'eliminar el calendario');
         }
         throw error;

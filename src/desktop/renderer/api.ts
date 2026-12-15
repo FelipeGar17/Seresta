@@ -1,7 +1,10 @@
 import type {
+  CalendarCheckResult,
   ConfigLoadResult,
   ConfigStatus,
   ConfigValidationResult,
+  CreateBarberCalendarResult,
+  CreateGoogleCalendarResult,
   DesktopStatusSnapshot,
   DiagnosticEvent,
   DiagnosticSnapshot,
@@ -10,6 +13,8 @@ import type {
 } from '../shared/ipc.js';
 
 export type {
+  CalendarCheckItem,
+  CalendarCheckState,
   ComponentState,
   ComponentStatus,
   ConfigStatus,
@@ -37,10 +42,13 @@ export interface SerestaApi {
   disconnectGoogle(): Promise<void>;
   getGoogleAuthStatus(): Promise<{ connected: boolean; tokenPath: string; hasRefreshToken: boolean }>;
   listGoogleCalendars(): Promise<GoogleCalendarListItemDto[]>;
+  createGoogleCalendar(input: { summary: string; timeZone?: string }): Promise<CreateGoogleCalendarResult>;
   getGoogleCalendar(calendarId: string): Promise<GoogleCalendarListItemDto | null>;
   renameGoogleCalendar(input: { calendarId: string; summary: string }): Promise<{ ok: boolean }>;
   deleteGoogleCalendar(input: { calendarId: string; confirmCalendarId: string }): Promise<{ ok: boolean }>;
   linkBarberCalendar(input: { barberId: string; calendarId: string }): Promise<{ ok: boolean; calendarId: string; calendarUrl: string }>;
+  verifyBarberCalendars(): Promise<CalendarCheckResult>;
+  createBarberCalendar(input: { barberId: string }): Promise<CreateBarberCalendarResult>;
   onStatus(callback: (status: DesktopStatusSnapshot) => void): () => void;
   onRuntimeEvent(callback: (event: { type: string; [key: string]: unknown }) => void): () => void;
 }

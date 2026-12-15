@@ -275,7 +275,9 @@ npm run desktop:dev
   - **Barberos y Configuración:** tarjetas de barbero plegables con foco al
     agregar, selector visual de servicios por chips, editor reutilizable de
     horarios multi-tramo (con descansos), preservación de metadatos por ID
-    estable y creación de calendarios secundarios por barbero.
+    estable, creación de calendarios secundarios por barbero y aviso guiado
+    cuando el calendario de un barbero fue eliminado o perdió acceso en Google
+    (crear uno nuevo o vincular uno existente).
   - **Conexiones y Ayuda:** autorización/desconexión OAuth de Google Calendar
     en navegador del sistema, guía compañera por pantalla, recorrido iluminado
     con `Driver.js`, escena `.webm` de celebración y exportación de diagnóstico
@@ -283,6 +285,9 @@ npm run desktop:dev
 - `npm run desktop:dev:real` usa el runtime real (requiere configuración,
   tokens y sesión válidos, y **autorización explícita**; no usar en validación
   automática).
+- **Estado actual de escritorio (Fase 4):**
+  - **Completado y validado:** UI modular en Preact + `esbuild` bajo CSP `'self'` (5 vistas, guía contextual, recorrido `Driver.js`, assets `.webp`/`.svg`/`.webm` e icono `.ico`); OAuth de Google Calendar en la app (`PKCE` + `state` + `safeStorage`); gestión multi-barbero con horarios multi-tramo, servicios por chips, respaldo automático de configuración (últimos 5 en `backups/`) y flujo guiado ante calendarios eliminados o sin vincular (detección en `calendars.get` + `calendarList`, filtrado de papelera/solo lectura, auto-despliegue con acciones «Crear uno nuevo» / «Vincular existente» y bloqueo de inicio con «Revisar calendarios»).
+  - **Pendiente:** prueba manual end-to-end de cancelación por WhatsApp de una cita confirmada después de reemplazar un calendario eliminado (Prueba 4) y caso opcional `invalid_grant`; migración/copias de seguridad en `userData` y esquema SQLite multi-barbero (Fase 5); empaquetado NSIS, bandeja del sistema y actualizaciones (Fase 6).
 - Plan y arquitectura de escritorio:
   [`docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`](./docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md)
   y [`docs/local-desktop/`](./docs/local-desktop/) (ver

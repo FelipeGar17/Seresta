@@ -13,11 +13,12 @@ const makeEnv = (
   },
   GOOGLE_OAUTH_CLIENT_ID: '',
   GOOGLE_OAUTH_CLIENT_SECRET: '',
+  GOOGLE_TEST_CALENDAR_ID: '',
   ...overrides,
 });
 
 describe('Google OAuth viability probe', () => {
-  it('does not start an authorization flow without local credentials', async () => {
+  it('does not start authorization without credentials and a test Calendar ID', async () => {
     const response = await worker.fetch(
       new Request('http://localhost:8787/oauth/start'),
       makeEnv(),
@@ -25,7 +26,22 @@ describe('Google OAuth viability probe', () => {
 
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({
-      error: 'Local Google OAuth client credentials are not configured.',
+      error: 'Google OAuth credentials and a test Calendar ID are required.',
+    });
+  });
+
+  it('does not start authorization without a test Calendar ID', async () => {
+    const response = await worker.fetch(
+      new Request('http://localhost:8787/oauth/start'),
+      makeEnv({
+        GOOGLE_OAUTH_CLIENT_ID: 'client-id',
+        GOOGLE_OAUTH_CLIENT_SECRET: 'client-secret',
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error: 'Google OAuth credentials and a test Calendar ID are required.',
     });
   });
 

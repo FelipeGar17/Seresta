@@ -28,6 +28,19 @@ export const WEEKDAYS: ReadonlyArray<{ key: WeekdayKey; label: string; shortLabe
   { key: 'sunday', label: 'Domingo', shortLabel: 'Dom' },
 ];
 
+/** Zonas horarias sugeridas en el asistente de primera ejecución y en Configuración. */
+export const COMMON_TIMEZONES = [
+  'America/Bogota',
+  'America/Mexico_City',
+  'America/Lima',
+  'America/Santiago',
+  'America/Argentina/Buenos_Aires',
+  'America/Caracas',
+  'America/Panama',
+  'America/Guayaquil',
+  'Europe/Madrid',
+] as const;
+
 export interface HoursIntervalDraft {
   uid: string;
   opensAt: string;
@@ -299,6 +312,35 @@ export function withBarberActive(config: JsonObject, barberId: string, active: b
     if ('active' in next) next.active = active;
     return next;
   });
+}
+
+/**
+ * Quita el vínculo local del calendario de un barbero sin borrar nada en Google.
+ * Si el `calendarId` raíz del negocio apuntaba a ese mismo calendario, lo
+ * reasigna al primer barbero activo que conserve calendario (o lo deja vacío).
+ */
+export function withBarberCalendarUnlinked(config: JsonObject, barberId: string): JsonObject {
+  let removedCalendarId = '';
+  const updated = mapBarber(config, barberId, (entry) => {
+    removedCalendarId = readString(entry, 'calendarId', 'googleCalendarId') ?? '';
+    const next: JsonObject = { ...entry };
+    delete next.calendarId;
+    delete next.googleCalendarId;
+    delete next.calendarUrl;
+    return next;
+  });
+
+  const rootCalId = readString(updated, 'calendarId') ?? '';
+  if (!rootCalId || rootCalId === 'pending-calendar' || (removedCalendarId && rootCalId === removedCalendarId)) {
+    const remainingBarbers = readBarberEntries(updated);
+    const fallbackCal = remainingBarbers
+      .filter((b) => readBoolean(b, true, 'activo', 'active'))
+      .map((b) => readString(b, 'calendarId', 'googleCalendarId'))
+      .find((cal): cal is string => Boolean(cal && cal !== 'pending-calendar'));
+    updated.calendarId = fallbackCal ?? '';
+  }
+
+  return updated;
 }
 
 const HTTPS_URL = /^https:\/\/\S+$/;

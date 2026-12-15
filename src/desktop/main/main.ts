@@ -4,7 +4,13 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IPC_CHANNELS } from '../shared/ipc.js';
-import { GoogleCalendarConnector, ensureBarberCalendarsInConfig, getGoogleCalendarWebUrl } from '../../connectors/google-calendar/google-calendar-connector.js';
+import {
+  GoogleCalendarConnector,
+  checkBarberCalendars,
+  createBarberCalendarInConfig,
+  ensureBarberCalendarsInConfig,
+  getGoogleCalendarWebUrl,
+} from '../../connectors/google-calendar/google-calendar-connector.js';
 import { resolveGoogleCalendarAuthPaths } from '../../connectors/google-calendar/google-calendar-auth.js';
 import { createDesktopGoogleCalendarTokenStore } from './google-token-store.js';
 import {
@@ -152,6 +158,15 @@ if (!gotLock) {
       const connector = await createCalendarConnector();
       return connector.listCalendars();
     });
+    ipcMain.handle(IPC_CHANNELS.googleCreateCalendar, async (_event, input: unknown) => {
+      const value = (input ?? {}) as { summary?: unknown; timeZone?: unknown };
+      const summary = typeof value.summary === 'string' ? value.summary.trim() : '';
+      const timeZone = typeof value.timeZone === 'string' ? value.timeZone.trim() : '';
+      if (!summary) throw new Error('El nombre del calendario es requerido.');
+      const connector = await createCalendarConnector();
+      const created = await connector.createSecondaryCalendar(summary, timeZone || 'UTC');
+      return { id: created.id, calendarUrl: getGoogleCalendarWebUrl(created.id) };
+    });
     ipcMain.handle(IPC_CHANNELS.googleGetCalendar, async (_event, calendarId: unknown) => {
       if (typeof calendarId !== 'string' || !calendarId.trim()) {
         throw new Error('calendarId es requerido.');
@@ -192,25 +207,76 @@ if (!gotLock) {
       if (!barberId) throw new Error('barberId es requerido.');
       if (!calendarId) throw new Error('calendarId es requerido.');
 
+      const connector = await createCalendarConnector();
+      const metadata = await connector.getCalendarMetadata(calendarId);
+      if (!metadata) {
+        throw new Error(
+          'Google ya no encuentra ese calendario. Actualiza la lista y elige otro, o crea uno nuevo para este barbero.',
+        );
+      }
+
       const loaded = await loadConfigDraft(getConfigPath());
       if (!loaded.exists || !loaded.config || typeof loaded.config !== 'object') {
         throw new Error('No hay configuración para actualizar.');
       }
       const config = { ...(loaded.config as unknown as Record<string, unknown>) };
-      const barbers = Array.isArray(config.barberos) ? [...(config.barberos as any[])] : [];
-      const idx = barbers.findIndex((b) => b && typeof b === 'object' && b.id === barberId);
+      const barbers: Array<Record<string, unknown>> = Array.isArray(config.barberos)
+        ? config.barberos.filter(
+            (item): item is Record<string, unknown> =>
+              typeof item === 'object' && item !== null && !Array.isArray(item),
+          )
+        : [];
+      const idx = barbers.findIndex((b) => b.id === barberId);
       if (idx < 0) throw new Error(`No se encontró el barbero "${barberId}".`);
-      const current = { ...(barbers[idx] as Record<string, unknown>) };
+      const current = { ...barbers[idx] };
+      const previousBarberCalId =
+        typeof current.calendarId === 'string' ? current.calendarId.trim() : '';
       current.calendarId = calendarId;
       current.calendarUrl = getGoogleCalendarWebUrl(calendarId);
       barbers[idx] = current;
       config.barberos = barbers;
+
+      const rootCalId = typeof config.calendarId === 'string' ? config.calendarId.trim() : '';
+      if (!rootCalId || rootCalId === 'pending-calendar' || (previousBarberCalId && rootCalId === previousBarberCalId)) {
+        config.calendarId = calendarId;
+      }
 
       const result = await saveConfigDraft(getConfigPath(), config);
       if (!result.valid) {
         throw new Error(result.error ?? 'No se pudo guardar la configuración.');
       }
       return { ok: true as const, calendarId, calendarUrl: getGoogleCalendarWebUrl(calendarId) };
+    });
+    ipcMain.handle(IPC_CHANNELS.calendarVerify, async () => {
+      const loaded = await loadConfigDraft(getConfigPath());
+      const checkedAt = new Date().toISOString();
+      if (!loaded.exists || !loaded.config) return { checkedAt, items: [] };
+      const connector = await createCalendarConnector();
+      const items = await checkBarberCalendars(connector, loaded.config);
+      return { checkedAt, items };
+    });
+    ipcMain.handle(IPC_CHANNELS.calendarCreateForBarber, async (_event, input: unknown) => {
+      const value = (input ?? {}) as { barberId?: unknown };
+      const barberId = typeof value.barberId === 'string' ? value.barberId.trim() : '';
+      if (!barberId) throw new Error('barberId es requerido.');
+      const loaded = await loadConfigDraft(getConfigPath());
+      if (!loaded.exists || !loaded.config) {
+        throw new Error('No hay configuración para actualizar.');
+      }
+      const connector = await createCalendarConnector();
+      const result = await createBarberCalendarInConfig(connector, loaded.config, barberId);
+      const saved = await saveConfigDraft(getConfigPath(), result.config);
+      if (!saved.valid) {
+        throw new Error(saved.error ?? 'No se pudo guardar la configuración.');
+      }
+      return {
+        ok: true as const,
+        barberId,
+        calendarId: result.calendarId,
+        calendarUrl: result.calendarUrl,
+        shared: result.shared,
+        ...(result.shareError ? { shareError: result.shareError } : {}),
+      };
     });
     ipcMain.handle(IPC_CHANNELS.diagnosticsGet, async () => ({
       snapshot: service.getDiagnostics(),
@@ -251,7 +317,7 @@ if (!gotLock) {
         if (!loaded.exists || !loaded.config) {
           return { ok: false, updated: false, createdCount: 0, errors: [], error: 'No hay configuración para actualizar.' };
         }
-        const connector = await GoogleCalendarConnector.create();
+        const connector = await createCalendarConnector();
         const result = await ensureBarberCalendarsInConfig(connector, loaded.config);
         if (result.updated) {
           const saved = await saveConfigDraft(getConfigPath(), result.config);

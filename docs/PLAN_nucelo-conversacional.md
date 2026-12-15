@@ -10,78 +10,74 @@ el comportamiento implementado y actualizar esta guía si el cambio lo modifica.
 Se limita a `src/core/`; no describe los planes ni la composición de productos
 Local o Intermediario.
 
-## Estado actualizado — 08/12/2026
+## Estado actualizado — 14/12/2026
 
-- Se completó la **auditoría end-to-end de multi-barbero (`barberId`)** en el
-  núcleo conversacional:
-  - `src/core/conversation/cancellation-flow.ts` ahora reutiliza
-    `findBarber`, `getBarberForExistingReservation` y `getBusinessForBarber` de
-    `src/core/booking/barber-policy.ts` (en lugar de duplicar la búsqueda
-    inline), manteniendo la cancelación de barberos archivados y el fallback
-    legado para citas sin `barberId`.
-  - Se corrigió `src/core/conversation/booking-replies.ts`
-    (`getScheduleRejectionReply`) para mostrar el horario efectivo del barbero
-    elegido y filtrar los servicios sugeridos por `data.barberId`.
-  - Se corrigió `src/core/conversation/coordinator.ts` y
-    `src/core/conversation/booking-flow.ts` para que seleccionar o cambiar de
-    barbero por nombre no sea interpretado como `customerName` desnudo ni
-    dispare el aviso de «dato no reconocido», para no fusionar `intake.data`
-    incondicionalmente antes del flujo de confirmación, y para sincronizar
-    `offeredOptions` al cambiar de barbero durante una consulta de catálogo.
-  - Se añadieron regresiones en
-    `tests/core/conversation/coordinator-barber.test.ts` cubriendo selección
-    por nombre, cambio de barbero con servicio incompatible, rechazo con
-    horario propio del barbero, reintento idempotente tras fallo parcial de
-    calendario, aislamiento entre barberos vs. bloqueo conservador de citas
-    legadas sin `barberId`, y cancelación de barberos archivados y citas
-    legadas.
-- **Actualización 07/12/2026 (orquestador):** se alineó la expectativa de texto
-  en `tests/core/conversation/coordinator-entry-experience.test.ts` con el
-  mensaje de rechazo `outside-hours` vigente en
-  `src/core/conversation/booking-replies.ts`.
-- **Diagnóstico de prueba real en WhatsApp (06–08/12/2026):** se analizó una
-  conversación real con el negocio configurado solo en horario matutino
-  (`09:00–12:00`) donde el cliente pidió `3pm`, `8am`, `9:00` y `Tarde`. Se
-  identificaron tres fricciones del núcleo conversacional y se acordó con el
-  usuario el diseño exacto para implementar en la próxima sesión (ver abajo).
-- Validación actual: **62/62 archivos, 942/942 pruebas pasan**
+- Se completó el **análisis, comparación y diseño preliminar de pagos por
+  internet con pre-aprobación de comprobantes (Prioridad 2)** y quedó
+  documentado en
+  [`docs/nucleo-conversacional/adr-001-pagos-preaprobados.md`](./nucleo-conversacional/adr-001-pagos-preaprobados.md):
+  - **Enfoque acordado:** Seresta no maneja dinero ni pasarelas; aplica un
+    pipeline híbrido de **filtro local \$0** (solo en estado esperado + hash
+    `SHA-256`) → **extracción JSON con IA multimodal económica** en
+    `src/connectors/` (~$450–$1.500 COP por 1.000 comprobantes, sin decidir
+    aprobación) → **pre-validación 100 % determinística en `src/core/`**
+    (monto, destinatario con soporte de máscaras `***4567`, fecha reciente y
+    unicidad de referencia) → **aprobación final humana** del propietario/barbero.
+  - **Protección de agenda y ahorro de cuotas (Calendar y Meta):** bloqueo en
+    **2 fases** (Fase 1 solo en `SQLite`/`D1` esperando captura = **0 llamadas
+    a Calendar**; Fase 2 evento `⏳ [POR VERIFICAR PAGO]` en Calendar tras
+    pre-aprobación para evitar cruces presenciales) y confirmación del dueño
+    desde bandeja en **Electron** (Local) o panel web ligero (Intermediario,
+    evitando plantillas pagas de Meta y respondiendo al cliente dentro de la
+    ventana gratuita de 24 h).
+  - **Configuración prevista:** política `desactivado` | `opcional` (inicial) |
+    `obligatorio` y cuentas receptoras a nivel negocio con herencia/override
+    opcional por barbero. **No implementar código** hasta cerrar la consulta de
+    campo con barberías reales sobre cuentas/comisiones y coordinar contratos
+    compartidos de adjuntos de imagen.
+- Se mantienen implementadas y validadas las **mejoras de horario, ahorro de
+  cuota de Calendar y desambiguación horaria (Prioridad 1 completa, 09/12/2026)**:
+  - **Distinción precisa en `outside-hours` (`business-hours-validator.ts` y `booking-replies.ts`):**
+    `findOverrunScheduleSegment` separa cuándo la hora de inicio sí cae dentro
+    de un tramo abierto pero el servicio excede el cierre (p. ej. «A las
+    11:45 a. m., el servicio de 30 minutos no cabe porque terminaría después del
+    cierre (12:00)…») frente a cuándo el local está cerrado a esa hora («Las
+    8:00 a. m. están fuera del horario de atención.» / «La 1:00 p. m. está
+    fuera del horario de atención.»), sin culpar a la duración del servicio.
+  - **Ejemplos horarios locales sin consultas extra a Google Calendar (`booking-replies.ts`):**
+    se eliminó el `Ej.: 3 pm o 15:00` estático que contradecía horarios
+    matutinos y la pregunta duplicada en rechazos. Ahora `outside-hours`,
+    `misaligned-start` y `past-time` sugieren hasta **3 bloques válidos cercanos**
+    calculados localmente sobre el horario del barbero/día (**0 llamadas extra
+    a Google Calendar**), presentándolos explícitamente *«para comprobar
+    disponibilidad»* (sin prometer cupos no verificados).
+  - **Opción A para horas sin `am/pm` (`business-hours-validator.ts`, `booking-changes.ts`, `booking-flow.ts`, `availability-inquiry-flow.ts`, `booking-replies.ts`):**
+    `disambiguateTimeByBusinessHours` y `resolveContextualAmbiguousTime`
+    resuelven automáticamente en local (**0 llamadas extra a Calendar**) una
+    hora como `9:00` o `a las 4` cuando ya se conocen barbero y fecha y **solo
+    una** de sus dos interpretaciones (`09:00` vs. `21:00`) cae dentro de un
+    tramo abierto de ese día. Si ambas o ninguna aplican (o aún falta
+    fecha/barbero), se conserva `ambiguousTime` y se pregunta, usando «¿de la
+    mañana o de la noche?» para horas `7–11`.
+  - **Regresiones:** añadidas en `tests/core/booking/business-hours-validator.test.ts`,
+    `tests/core/conversation/booking-replies.test.ts`,
+    `tests/core/conversation/coordinator-barber.test.ts` y
+    `tests/core/conversation/coordinator-ambiguous-time.test.ts`.
+- Validación actual: **63/63 archivos, 968/968 pruebas pasan**
   (`npx vitest run --maxWorkers=4`), `npm run build` y `git diff --check`
   pasan. No se conectaron WhatsApp ni Google Calendar reales.
-- Integración de configuración y contrato base (14–17/11/2026):
-  - `ReservationData` y `Reservation` conservan `barberId`; las reservas de
-    barberos distintos pueden ocupar la misma hora y las legadas sin `barberId`
-    bloquean de forma conservadora.
-  - `src/config/load-config.ts` ya parsea y valida `serviceIds`,
-    `businessHours` (`horariosAtencion`) y `closures` (`cierres`) opcionales
-    por barbero, y `barber-policy.ts` combina cierres generales y por barbero.
-- **Próxima sesión (acordado para mañana):**
-  1. **Prioridad 1 (inmediata) — Mejoras de horario y horas ambiguas tras prueba real:**
-     - **Distinción precisa en `outside-hours` (`booking-replies.ts` / `business-hours-validator.ts`):**
-       indicar que el servicio «no cabe / terminaría después del cierre»
-       **únicamente** cuando la hora de inicio sí cae dentro de un tramo abierto
-       (p. ej. `11:45 a. m.` cerrando a las `12:00`), y decir claramente que la
-       hora está fuera del horario de atención (p. ej. «Las 8:00 a. m. están
-       fuera del horario de atención») cuando cae antes de abrir o después de
-       cerrar, sin culpar a la duración del servicio.
-     - **Eliminar ejemplo contradictorio y sugerir cupos reales (`booking-replies.ts` / `booking-flow.ts`):**
-       no mostrar `Ej.: 3 pm o 15:00` debajo de un rechazo que ya informó el
-       tramo del día (p. ej. `09:00–12:00`); cuando ya se conocen barbero,
-       servicio y fecha, proponer hasta 3 horarios libres reales dentro del
-       horario de ese día.
-     - **Opción A acordada para horas sin `am/pm` (`booking-flow.ts` / `availability-inquiry-flow.ts` / `booking-replies.ts`):**
-       si al recibir `ambiguousTime` (p. ej. `9:00`) ya se conocen el barbero y
-       la fecha, y **solo una** de las dos interpretaciones (`09:00` vs.
-       `21:00`) cae dentro de los tramos de atención del barbero ese día,
-       resolverla automáticamente sin repreguntar; pedir aclaración solo si
-       ambas interpretaciones fueran posibles en el horario (o si aún falta
-       fecha/barbero), usando «¿de la mañana o de la noche?» para horas `7–11`.
-     - **Regresiones:** cubrir estos casos en `tests/core/conversation/`
-       (`coordinator-ambiguous-time.test.ts`, `booking-replies.test.ts` y
-       pruebas del coordinador) y actualizar expectativas de texto afectadas.
-  2. **Prioridad 2 (después de cerrar Prioridad 1):** plantear y comparar
-     opciones para agilizar **pagos por internet** en Seresta (solo análisis y
-     comparación; aún no se ha elegido proveedor ni se debe implementar un flujo
-     de cobro hasta acordar el alcance y las reglas del producto).
+- Se mantiene cerrada la **auditoría end-to-end de multi-barbero (`barberId`)**
+  (06–07/12/2026): unificación de `cancellation-flow.ts` con `barber-policy.ts`,
+  selección/cambio de barbero por nombre sin falsos `customerName` ni «dato no
+  reconocido», sincronización de `offeredOptions` en catálogo y aislamiento
+  entre barberos con bloqueo conservador de citas legadas.
+- **Próximos pasos del núcleo conversacional:**
+  1. Validar manualmente en el runtime integrado las mejoras recientes de
+     `outside-hours`, sugerencias locales y desambiguación de `9:00` / horas sin
+     `a. m.`/`p. m.`.
+  2. Tras la consulta con barberías reales sobre cuentas/comisiones, coordinar
+     el contrato compartido de imágenes y abrir el plan de implementación de
+     [`adr-001-pagos-preaprobados.md`](./nucleo-conversacional/adr-001-pagos-preaprobados.md).
 
 ### Prevenciones de coordinación
 
@@ -210,9 +206,14 @@ derivados que ya no son válidos.
 - El cambio explícito de barbero conserva los datos compatibles, descarta
   instantes derivados y vuelve a comprobar la agenda. Si el servicio no está
   permitido para el nuevo barbero, se elimina y se pregunta por uno válido.
-- Una hora ambigua (por ejemplo, «a las 4») no es definitiva: se conserva como
-  `ambiguousTime` y se pregunta el periodo. No completar mañana/tarde por
-  suposición.
+- Una hora sin `a. m.`/`p. m.` (por ejemplo, «9:00» o «a las 4») es extraída en
+  NLP como `ambiguousTime` (sin adivinar el periodo). Cuando el flujo ya conoce
+  el barbero y la fecha, `resolveContextualAmbiguousTime` comprueba localmente
+  sus tramos de atención: si exactamente una de las dos interpretaciones cae en
+  un tramo abierto, la adopta como `requestedTime`; si ambas o ninguna aplican
+  (o falta fecha/barbero), conserva `ambiguousTime` y pregunta el periodo («de
+  la mañana o de la noche» para horas 7–11; «de la mañana o de la tarde» para el
+  resto).
 - La primera respuesta afirmativa al resumen valida de nuevo la agenda y
   solicita una segunda confirmación detallada. Solo la afirmación explícita de
   `awaiting-final-confirmation` intenta crear la cita.

@@ -15,7 +15,7 @@
 
 1. Resuelve `AppPaths` (defaults compatibles con el modo CLI actual).
 2. Carga y valida configuracion de negocio (`config-ok`).
-3. Crea conector Calendar, realiza comprobacion inicial (`calendar-ok`).
+3. Crea conector Calendar y verifica los calendarios de barberos activos. Si uno no existe o perdió acceso, emite `calendar-missing` y no inicia (`calendar-ok` solo cuando todos responden); nunca recrea calendarios por su cuenta.
 4. Abre almacenamiento SQLite, ejecuta purgas/recuperacion inicial.
 5. Crea coordinador, procesador de bandeja y conector WhatsApp con callbacks.
 6. Inicia WhatsApp; en `ready` recupera bandeja/conversaciones y emite `ready`.
@@ -32,9 +32,16 @@
 
 Detalle de archivos: `fase-3-archivos-y-modulos.md`.
 
+## Calendarios por barbero y flujo guiado (Fase 4)
+
+- `checkBarberCalendars` (conector) cruza la lista personal de la cuenta (`calendarList`) con los metadatos de cada calendario vinculado (`calendars.get` + `calendarList.get`) para barberos activos y devuelve `ok`, `missing`, `forbidden`, `unlinked` o `error`, sin modificar la configuración. Se expone por IPC (`calendar:verify`).
+- `listCalendars` descarta entradas en papelera (`deleted: true`), calendarios de solo lectura (`reader`/`freeBusyReader`) y calendarios secundarios cuyo recurso `calendars.get` ya responda 404/410 o `deleted: true` durante la ventana de propagación de Google.
+- La vista «Barberos» verifica al abrirse y al volver del navegador (`focus`/`visibilitychange`), despliega automáticamente las tarjetas que requieren atención y muestra un aviso por barbero con dos decisiones explícitas: «Crear uno nuevo» (`createBarberCalendarInConfig`, crea el calendario secundario, sincroniza el `calendarId` raíz si aplica y lo comparte si hay correo) o «Vincular existente» (recarga lista limpia y valida antes de guardar).
+- El runtime (tanto real como simulado con `negocio.json`) impide el inicio si algún barbero activo no tiene calendario vinculado (`unlinked`/`pending-calendar`) o si su calendario devuelve 404/410/403: emite `calendar-missing`, falla el inicio con mensaje accionable y el escritorio muestra «Revisar calendarios» en el banner principal, la tarjeta de Calendar y punto de atención en el menú «Barberos». La decisión (crear, vincular o desactivar al barbero) es siempre del dueño, conforme a la política de baja segura.
+
 ## Eventos
 
-`config-ok`, `calendar-ok`, `qr`, `ready`, `disconnected`, `error` (con `fatal?: boolean`), `started`, `stopping`, `stopped`.
+`config-ok`, `calendar-ok`, `calendar-missing`, `qr`, `ready`, `disconnected`, `error` (con `fatal?: boolean`), `started`, `stopping`, `stopped`.
 
 ## Inyeccion para pruebas
 

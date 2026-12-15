@@ -44,7 +44,7 @@ const createD1Database = (): { native: Database.Database; d1: D1Database } => {
   const d1: D1Database = {
     prepare(query: string) {
       const statement = native.prepare(query);
-      let values: string[] = [];
+      let values: (string | number | null)[] = [];
       const prepared: D1PreparedStatement = {
         bind(...boundValues) {
           values = boundValues;

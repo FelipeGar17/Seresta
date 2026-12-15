@@ -24,14 +24,26 @@ export interface BannerCopy {
 }
 
 export function needsCalendarReauth(status: DesktopStatusSnapshot): boolean {
-  return (
-    status.components.calendar.action === 'reauthorize-calendar' ||
-    status.components.calendar.state === 'action-required'
-  );
+  const calendar = status.components.calendar;
+  if (calendar.action === 'reauthorize-calendar') return true;
+  return calendar.state === 'action-required' && calendar.action !== 'open-barbers';
+}
+
+/** Un calendario de barbero desapareció o perdió permisos en Google. */
+export function hasCalendarProblem(status: DesktopStatusSnapshot): boolean {
+  return (status.missingCalendars ?? []).length > 0;
 }
 
 /** Mensaje principal: afirma o niega, sin ambigüedad, si Seresta está atendiendo. */
 export function bannerFor(status: DesktopStatusSnapshot): BannerCopy {
+  if (hasCalendarProblem(status)) {
+    return {
+      tone: 'warning',
+      title: 'Falta un paso: revisa tus calendarios',
+      subtitle: status.components.calendar.detail,
+      mascot: 'pensando',
+    };
+  }
   if (status.state !== 'ready' && needsCalendarReauth(status)) {
     return {
       tone: 'warning',
@@ -157,6 +169,13 @@ export function transitionToast(
         detail: 'No estoy respondiendo mientras reconecto.',
       };
     case 'error':
+      if (hasCalendarProblem(status)) {
+        return {
+          type: 'warning',
+          title: 'Revisa los calendarios de tus barberos',
+          detail: 'Un calendario de Google ya no está disponible. Crea uno nuevo o vincula otro existente.',
+        };
+      }
       return needsCalendarReauth(status)
         ? {
             type: 'warning',

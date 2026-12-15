@@ -39,6 +39,7 @@ import {
   CHANGE_INTENTS,
   getReservationChangeMapping,
   isExplicitConfirmation,
+  resolveContextualAmbiguousTime,
   withClarifiedTime,
 } from './booking-changes.js';
 import {
@@ -638,7 +639,7 @@ async function getExistingAppointmentsForDate(
 
 async function finishBookingTurnWithSchedule(
   conversation: Conversation,
-  data: ReservationData,
+  rawData: ReservationData,
   business: ConfiguracionNegocio,
   message: string,
   now: Date,
@@ -647,6 +648,7 @@ async function finishBookingTurnWithSchedule(
   unrecognizedField?: ReservationProgressField,
   scheduleOverride?: ReservationScheduleResult,
 ): Promise<FlowReply> {
+  const data = resolveContextualAmbiguousTime(rawData, business);
   const schedule =
     scheduleOverride ??
     (await validateScheduleWithCalendar(

@@ -1,4 +1,13 @@
-import type { ConversationIntent, ReservationData } from '../types.js';
+import type {
+  ConfiguracionNegocio,
+  ConversationIntent,
+  ReservationData,
+} from '../types.js';
+import {
+  findBarber,
+  getBusinessForBarber,
+} from '../booking/barber-policy.js';
+import { disambiguateTimeByBusinessHours } from '../booking/business-hours-validator.js';
 import type { ReservationIntake } from '../booking/reservation-intake.js';
 import { resolveAmbiguousTime } from '../nlp/entity-extractor.js';
 import type { ReservationProgressField } from './reservation-progress.js';
@@ -170,4 +179,45 @@ export const withClarifiedTime = (
   );
 
   return requestedTime ? { ...incoming, requestedTime } : incoming;
+};
+
+// Si ya se conocen la fecha y el barbero (cuando aplica) y solo una de las dos
+// interpretaciones de `ambiguousTime` cae dentro del horario de ese día, la
+// convierte en `requestedTime` sin repreguntar.
+export const resolveContextualAmbiguousTime = (
+  data: ReservationData,
+  business: ConfiguracionNegocio,
+): ReservationData => {
+  if (
+    !data.ambiguousTime ||
+    data.requestedTime ||
+    !data.requestedDate ||
+    Number.isNaN(data.requestedDate.getTime())
+  ) {
+    return data;
+  }
+
+  let effectiveBusiness = business;
+  if (data.barberId) {
+    const barber = findBarber(business, data.barberId);
+    if (!barber?.googleCalendarId?.trim()) return data;
+    effectiveBusiness = getBusinessForBarber(business, barber);
+  } else if ((business.barbers?.length ?? 0) > 0) {
+    return data;
+  }
+
+  const resolvedTime = disambiguateTimeByBusinessHours(
+    effectiveBusiness,
+    data.requestedDate,
+    data.ambiguousTime,
+  );
+  if (!resolvedTime) return data;
+
+  const updated: ReservationData = {
+    ...data,
+    requestedTime: resolvedTime,
+  };
+  delete updated.ambiguousTime;
+  delete updated.requestedTimeOfDay;
+  return updated;
 };

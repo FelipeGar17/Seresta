@@ -5,6 +5,7 @@ import type { RuntimeUiState } from '../api.js';
 import { HoursEditor } from '../components/HoursEditor.js';
 import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
+  COMMON_TIMEZONES,
   configToFormDraft,
   createEmptyServiceDraft,
   formDraftToConfig,
@@ -26,18 +27,6 @@ export interface ConfigViewProps {
   onStartTour(): void;
   onCelebrate(title: string, subtitle: string): void;
 }
-
-const COMMON_TIMEZONES = [
-  'America/Bogota',
-  'America/Mexico_City',
-  'America/Lima',
-  'America/Santiago',
-  'America/Argentina/Buenos_Aires',
-  'America/Caracas',
-  'America/Panama',
-  'America/Guayaquil',
-  'Europe/Madrid',
-];
 
 export function ConfigView(props: ConfigViewProps) {
   const [draft, setDraft] = useState<BusinessFormDraft>(() => configToFormDraft(props.config));

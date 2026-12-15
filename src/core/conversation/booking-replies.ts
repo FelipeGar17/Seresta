@@ -15,11 +15,16 @@ import {
   formatMinutesAsTime,
   getDayScheduleSegments,
   getAppointmentIntervalMinutes,
+  getScheduleStartTimes,
 } from '../booking/appointment-schedule.js';
+import { findOverrunScheduleSegment } from '../booking/business-hours-validator.js';
 import {
+  combineDateAndTime,
   getBusinessDateOnly,
+  getDateOnly,
   getLocalTimeMinutes,
   getWeekdayOfDateOnly,
+  WEEKDAY_ORDER,
 } from '../time/business-time.js';
 import { MAX_BOOKING_DAYS_AHEAD } from '../booking/booking-date-policy.js';
 import {
@@ -70,6 +75,104 @@ const formatBusinessHours = (
   return `El ${WEEKDAY_NAMES[dateOnly.getUTCDay()]} atendemos de ${intervals}.`;
 };
 
+const MAX_SCHEDULE_EXAMPLES = 3;
+const REFERENCE_EXAMPLE_DATE = new Date(Date.UTC(2026, 0, 5));
+
+const formatDisjunctiveList = (items: readonly string[]): string => {
+  if (items.length < 2) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} o ${items[items.length - 1]}`;
+};
+
+const getEffectiveBusiness = (
+  business: ConfiguracionNegocio,
+  barberId?: string,
+): ConfiguracionNegocio => {
+  const barber = barberId ? findBarber(business, barberId) : undefined;
+  return barber?.googleCalendarId?.trim()
+    ? getBusinessForBarber(business, barber)
+    : business;
+};
+
+// Ejemplos 100 % locales basados en el horario configurado (0 llamadas a
+// Google Calendar). Nunca se presentan como cupos libres confirmados.
+const getScheduleExampleTimes = (
+  business: ConfiguracionNegocio,
+  data: ReservationData,
+  issue: InvalidReservationSchedule,
+): string[] => {
+  const dateOnly =
+    issue.requestedStartsAt && !Number.isNaN(issue.requestedStartsAt.getTime())
+      ? getBusinessDateOnly(issue.requestedStartsAt, business.timezone)
+      : data.requestedDate && !Number.isNaN(data.requestedDate.getTime())
+        ? getDateOnly(data.requestedDate)
+        : undefined;
+  if (!dateOnly) return [];
+
+  const durationMinutes =
+    issue.service?.durationMinutes ??
+    (data.serviceId
+      ? business.services.find((service) => service.id === data.serviceId)
+          ?.durationMinutes
+      : undefined) ??
+    getAppointmentIntervalMinutes(business) ??
+    DEFAULT_APPOINTMENT_INTERVAL_MINUTES;
+
+  let candidates = getScheduleStartTimes(business, dateOnly, durationMinutes);
+  if (
+    issue.reason === 'past-time' &&
+    issue.requestedStartsAt &&
+    !Number.isNaN(issue.requestedStartsAt.getTime())
+  ) {
+    const cutoff = issue.requestedStartsAt.getTime();
+    candidates = candidates.filter((start) => start.getTime() > cutoff);
+  }
+  if (candidates.length === 0) return [];
+
+  const selected =
+    issue.requestedStartsAt && !Number.isNaN(issue.requestedStartsAt.getTime())
+      ? [...candidates]
+          .sort((left, right) => {
+            const target = issue.requestedStartsAt!.getTime();
+            const distance =
+              Math.abs(left.getTime() - target) -
+              Math.abs(right.getTime() - target);
+            if (distance !== 0) return distance;
+            return left.getTime() - right.getTime();
+          })
+          .slice(0, MAX_SCHEDULE_EXAMPLES)
+          .sort((left, right) => left.getTime() - right.getTime())
+      : candidates.slice(0, MAX_SCHEDULE_EXAMPLES);
+
+  return selected.map((start) => formatBusinessTime(start, business.timezone));
+};
+
+const getDefaultTimePromptExample = (
+  business?: ConfiguracionNegocio,
+  barberId?: string,
+): string => {
+  if (!business) return '9:00 a. m. o 15:00';
+  const effectiveBusiness = getEffectiveBusiness(business, barberId);
+  for (const weekday of WEEKDAY_ORDER) {
+    const segments = getDayScheduleSegments(
+      effectiveBusiness.businessHours,
+      weekday,
+    );
+    if (segments && segments.length > 0) {
+      const time24 = formatMinutesAsTime(segments[0].opensAt);
+      const instant = combineDateAndTime(
+        REFERENCE_EXAMPLE_DATE,
+        time24,
+        effectiveBusiness.timezone,
+      );
+      if (instant) {
+        return `${formatBusinessTime(instant, effectiveBusiness.timezone)} o ${time24}`;
+      }
+      return time24;
+    }
+  }
+  return '9:00 a. m. o 15:00';
+};
+
 const getNextStepForSchedule = (
   issue: InvalidReservationSchedule,
   business: ConfiguracionNegocio,
@@ -82,10 +185,7 @@ const getNextStepForSchedule = (
   }
 
   if (issue.reason === 'outside-hours') {
-    const hours = formatBusinessHours(business, issue.requestedStartsAt);
-    return hours
-      ? `${hours} Indícame otra hora dentro de esos tramos.`
-      : 'Indícame otra hora dentro del horario de atención.';
+    return formatBusinessHours(business, issue.requestedStartsAt);
   }
 
   if (issue.reason === 'misaligned-start') {
@@ -96,7 +196,6 @@ const getNextStepForSchedule = (
     return [
       `Los inicios se hacen en bloques de ${intervalMinutes} minutos desde la apertura de cada tramo.`,
       hours,
-      'Dime otra hora y la validaré.',
     ].filter(Boolean).join(' ');
   }
 
@@ -225,7 +324,7 @@ export const getFieldPrompt = (
     return '📅 ¿Para qué fecha deseas la cita? Ej.: mañana o viernes.';
   }
   if (field === 'requestedTime') {
-    return '🕒 ¿A qué hora deseas la cita? Ej.: 3 pm o 15:00.';
+    return `🕒 ¿A qué hora deseas la cita? Ej.: ${getDefaultTimePromptExample(business, barberId)}.`;
   }
   return '👤 ¿A nombre de quién agendamos la cita? Puedes responder solo con tu nombre.';
 };
@@ -277,7 +376,14 @@ const getTimeClarificationPrompt = (
     ambiguousTime.minute > 0
       ? `:${String(ambiguousTime.minute).padStart(2, '0')}`
       : '';
-  return `¿Las ${ambiguousTime.hour}${minutes} son de la mañana o de la tarde?`;
+  const secondPeriod =
+    ambiguousTime.hour >= 7 && ambiguousTime.hour <= 11
+      ? 'de la noche'
+      : 'de la tarde';
+  if (ambiguousTime.hour === 1) {
+    return `¿La 1${minutes} es de la mañana o ${secondPeriod}?`;
+  }
+  return `¿Las ${ambiguousTime.hour}${minutes} son de la mañana o ${secondPeriod}?`;
 };
 
 // Mientras haya una hora ambigua se pide el periodo en lugar de la hora.
@@ -435,16 +541,60 @@ type InvalidReservationSchedule = Extract<
   { status: 'invalid' }
 >;
 
+const isSingularHourLabel = (timeLabel: string): boolean =>
+  /^0?1(?::|\s|$)/u.test(timeLabel.trim());
+
+const getFollowUpPromptForScheduleRejection = (
+  issue: InvalidReservationSchedule,
+  business: ConfiguracionNegocio,
+  effectiveBusiness: ConfiguracionNegocio,
+  data: ReservationData,
+): string => {
+  if (issue.alternatives?.length) {
+    return 'Indícame cuál prefieres y volveré a comprobar que siga disponible.';
+  }
+
+  if (issue.reason === 'outside-hours') {
+    const examples = getScheduleExampleTimes(effectiveBusiness, data, issue);
+    const hasHours = Boolean(
+      formatBusinessHours(effectiveBusiness, issue.requestedStartsAt),
+    );
+    const scope = hasHours
+      ? 'otra hora dentro de esos tramos'
+      : 'otra hora dentro del horario de atención';
+    return examples.length > 0
+      ? `Indícame ${scope} (p. ej. ${formatDisjunctiveList(examples)}) para comprobar disponibilidad.`
+      : `Indícame ${scope}.`;
+  }
+
+  if (issue.reason === 'misaligned-start') {
+    const examples = getScheduleExampleTimes(effectiveBusiness, data, issue);
+    return examples.length > 0
+      ? `Indícame un bloque válido (p. ej. ${formatDisjunctiveList(examples)}) para comprobar disponibilidad.`
+      : 'Indícame otra hora alineada con los bloques y comprobaré disponibilidad.';
+  }
+
+  if (issue.reason === 'past-time') {
+    const examples = getScheduleExampleTimes(effectiveBusiness, data, issue);
+    return examples.length > 0
+      ? `Indícame una hora más tarde (p. ej. ${formatDisjunctiveList(examples)}) para comprobar disponibilidad, o dime otra fecha.`
+      : 'Indícame otra fecha y hora para tu cita.';
+  }
+
+  return getFieldPrompt(issue.field, business, data.barberId);
+};
+
 export const getScheduleRejectionReply = (
   issue: InvalidReservationSchedule,
   business: ConfiguracionNegocio,
   data: ReservationData,
 ): string => {
+  const effectiveBusiness = getEffectiveBusiness(business, data.barberId);
   const maxDaysAhead =
-    business.bookingPolicy?.maxDaysAhead ?? MAX_BOOKING_DAYS_AHEAD;
+    effectiveBusiness.bookingPolicy?.maxDaysAhead ?? MAX_BOOKING_DAYS_AHEAD;
   const requestedTime =
     issue.requestedStartsAt !== undefined
-      ? formatBusinessTime(issue.requestedStartsAt, business.timezone)
+      ? formatBusinessTime(issue.requestedStartsAt, effectiveBusiness.timezone)
       : data.requestedTime;
   let reason: string;
 
@@ -475,12 +625,30 @@ export const getScheduleRejectionReply = (
     case 'exceptional-closure':
       reason = 'Ese día el negocio está cerrado por una excepción.';
       break;
-    case 'outside-hours':
-      reason =
-        issue.service !== undefined
-          ? `Esa hora queda fuera del horario de atención para un servicio de ${issue.service.durationMinutes} minutos.`
-          : 'Esa hora queda fuera del horario de atención.';
+    case 'outside-hours': {
+      const overrunSegment =
+        issue.requestedStartsAt !== undefined && issue.service !== undefined
+          ? findOverrunScheduleSegment(
+              effectiveBusiness,
+              issue.requestedStartsAt,
+              issue.service.durationMinutes,
+            )
+          : undefined;
+      if (overrunSegment !== undefined && issue.service !== undefined) {
+        const closesAtLabel = formatMinutesAsTime(overrunSegment.closesAt);
+        const prefix = requestedTime
+          ? `${isSingularHourLabel(requestedTime) ? 'A la' : 'A las'} ${requestedTime}, el`
+          : 'El';
+        reason = `${prefix} servicio de ${issue.service.durationMinutes} minutos no cabe porque terminaría después del cierre (${closesAtLabel}), fuera del horario de atención.`;
+      } else if (requestedTime) {
+        reason = isSingularHourLabel(requestedTime)
+          ? `La ${requestedTime} está fuera del horario de atención.`
+          : `Las ${requestedTime} están fuera del horario de atención.`;
+      } else {
+        reason = 'Esa hora está fuera del horario de atención.';
+      }
       break;
+    }
     case 'insufficient-notice':
       reason = 'Esa hora no cumple la anticipación mínima para reservar.';
       break;
@@ -507,23 +675,16 @@ export const getScheduleRejectionReply = (
       break;
   }
 
-  const barber = data.barberId
-    ? findBarber(business, data.barberId)
-    : undefined;
-  const effectiveBusiness =
-    barber?.googleCalendarId?.trim()
-      ? getBusinessForBarber(business, barber)
-      : business;
   const nextStep = getNextStepForSchedule(issue, effectiveBusiness);
-  const hasAlternatives = Boolean(issue.alternatives?.length);
   return [
     `⚠️ ${reason}`,
     ...(nextStep ? [`ℹ️ ${nextStep}`] : []),
-    `👉 ${
-      hasAlternatives
-        ? 'Indícame cuál prefieres y volveré a comprobar que siga disponible.'
-        : getFieldPrompt(issue.field, business, data.barberId)
-    }`,
+    `👉 ${getFollowUpPromptForScheduleRejection(
+      issue,
+      business,
+      effectiveBusiness,
+      data,
+    )}`,
   ].join('\n');
 };
 

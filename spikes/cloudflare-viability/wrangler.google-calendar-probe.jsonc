@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seresta-google-calendar-event-probe",
+  "main": "src/google-oauth-probe.ts",
+  "compatibility_date": "2026-11-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "secrets": {
+    "required": [
+      "GOOGLE_OAUTH_CLIENT_ID",
+      "GOOGLE_OAUTH_CLIENT_SECRET",
+      "GOOGLE_TEST_CALENDAR_ID"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "seresta-google-calendar-event-probe",
+      "database_id": "8278fe87-8ee1-4f3f-aee0-2e526660f44b",
+      "migrations_dir": "migrations-google-calendar-probe"
+    }
+  ]
+}

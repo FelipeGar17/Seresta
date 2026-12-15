@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfiguracionNegocio, Service } from '../../../src/core/types.js';
-import { validateBusinessHours } from '../../../src/core/booking/business-hours-validator.js';
+import {
+  disambiguateTimeByBusinessHours,
+  findOverrunScheduleSegment,
+  validateBusinessHours,
+} from '../../../src/core/booking/business-hours-validator.js';
 import { combineDateAndTime } from '../../../src/core/time/business-time.js';
 
 const dateOnly = (value: string): Date => {
@@ -182,5 +186,72 @@ describe('validateBusinessHours', () => {
         60 * 60_000,
       );
     }
+  });
+});
+
+describe('findOverrunScheduleSegment', () => {
+  it('devuelve el tramo solo cuando el inicio cae abierto pero excede el cierre', () => {
+    expect(
+      findOverrunScheduleSegment(business, startsAt('2026-10-19', '11:30'), 60),
+    ).toEqual({ opensAt: 8 * 60, closesAt: 12 * 60 });
+
+    expect(
+      findOverrunScheduleSegment(business, startsAt('2026-10-19', '07:00'), 60),
+    ).toBeUndefined();
+    expect(
+      findOverrunScheduleSegment(business, startsAt('2026-10-19', '12:00'), 60),
+    ).toBeUndefined();
+    expect(
+      findOverrunScheduleSegment(business, startsAt('2026-10-19', '12:30'), 30),
+    ).toBeUndefined();
+    expect(
+      findOverrunScheduleSegment(business, startsAt('2026-10-19', '18:30'), 30),
+    ).toBeUndefined();
+  });
+});
+
+describe('disambiguateTimeByBusinessHours', () => {
+  it('resuelve cuando solo una interpretación cae en un tramo abierto', () => {
+    const morningOnly: ConfiguracionNegocio = {
+      ...business,
+      businessHours: {
+        monday: [{ opensAt: '09:00', closesAt: '12:00' }],
+      },
+    };
+    expect(
+      disambiguateTimeByBusinessHours(morningOnly, dateOnly('2026-10-19'), {
+        hour: 9,
+        minute: 0,
+      }),
+    ).toBe('09:00');
+
+    expect(
+      disambiguateTimeByBusinessHours(business, dateOnly('2026-10-19'), {
+        hour: 4,
+        minute: 30,
+      }),
+    ).toBe('16:30');
+  });
+
+  it('devuelve undefined cuando ambas o ninguna caen en horario', () => {
+    const extended: ConfiguracionNegocio = {
+      ...business,
+      businessHours: {
+        monday: [{ opensAt: '08:00', closesAt: '22:00' }],
+      },
+    };
+    expect(
+      disambiguateTimeByBusinessHours(extended, dateOnly('2026-10-19'), {
+        hour: 9,
+        minute: 0,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      disambiguateTimeByBusinessHours(business, dateOnly('2026-10-19'), {
+        hour: 7,
+        minute: 0,
+      }),
+    ).toBeUndefined();
   });
 });

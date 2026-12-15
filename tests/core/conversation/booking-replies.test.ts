@@ -38,6 +38,136 @@ describe('getScheduleRejectionReply', () => {
     expect(reply).toContain('Esa hora ya pasó');
     expect(reply).toContain('No moveré la cita a otro día automáticamente');
   });
+
+  it('indica que la hora está fuera del horario sin culpar a la duración cuando el local está cerrado', () => {
+    const mondayMorningBusiness: ConfiguracionNegocio = {
+      ...business,
+      businessHours: {
+        monday: [{ opensAt: '09:00', closesAt: '12:00' }],
+      },
+    };
+    const cutService = {
+      id: 'cut-1',
+      businessId: 'business-1',
+      name: 'Corte de cabello',
+      price: 25_000,
+      durationMinutes: 30,
+      active: true,
+    };
+
+    const beforeOpening = getScheduleRejectionReply(
+      {
+        status: 'invalid',
+        field: 'requestedTime',
+        reason: 'outside-hours',
+        service: cutService,
+        requestedStartsAt: new Date('2026-12-07T13:00:00.000Z'), // 8:00 a. m. Bogota
+      },
+      mondayMorningBusiness,
+      { requestedDate: new Date('2026-12-07T00:00:00.000Z') },
+    );
+    expect(beforeOpening).toContain(
+      'Las 8:00 a. m. están fuera del horario de atención.',
+    );
+    expect(beforeOpening).not.toContain('30 minutos');
+
+    const singularAfterClosing = getScheduleRejectionReply(
+      {
+        status: 'invalid',
+        field: 'requestedTime',
+        reason: 'outside-hours',
+        service: cutService,
+        requestedStartsAt: new Date('2026-12-07T18:00:00.000Z'), // 1:00 p. m. Bogota
+      },
+      mondayMorningBusiness,
+      { requestedDate: new Date('2026-12-07T00:00:00.000Z') },
+    );
+    expect(singularAfterClosing).toContain(
+      'La 1:00 p. m. está fuera del horario de atención.',
+    );
+    expect(singularAfterClosing).not.toContain('30 minutos');
+  });
+
+  it('explica que el servicio no cabe antes del cierre solo cuando la hora de inicio sí cae en un tramo abierto', () => {
+    const mondayMorningBusiness: ConfiguracionNegocio = {
+      ...business,
+      businessHours: {
+        monday: [{ opensAt: '09:00', closesAt: '12:00' }],
+      },
+    };
+    const cutService = {
+      id: 'cut-1',
+      businessId: 'business-1',
+      name: 'Corte de cabello',
+      price: 25_000,
+      durationMinutes: 30,
+      active: true,
+    };
+
+    const overrun = getScheduleRejectionReply(
+      {
+        status: 'invalid',
+        field: 'requestedTime',
+        reason: 'outside-hours',
+        service: cutService,
+        requestedStartsAt: new Date('2026-12-07T16:45:00.000Z'), // 11:45 a. m. Bogota
+      },
+      mondayMorningBusiness,
+      { requestedDate: new Date('2026-12-07T00:00:00.000Z') },
+    );
+
+    expect(overrun).toContain(
+      'A las 11:45 a. m., el servicio de 30 minutos no cabe porque terminaría después del cierre (12:00), fuera del horario de atención.',
+    );
+    expect(overrun).not.toContain('3 pm');
+    expect(overrun).not.toContain('15:00');
+    expect(overrun).toContain(
+      'p. ej. 10:30 a. m., 11:00 a. m. o 11:30 a. m.',
+    );
+    expect(overrun).toContain('para comprobar disponibilidad');
+  });
+
+  it('sugiere bloques válidos cercanos del día sin mostrar ejemplos fuera de horario como 3 pm', () => {
+    const mondayMorningBusiness: ConfiguracionNegocio = {
+      ...business,
+      businessHours: {
+        monday: [{ opensAt: '09:00', closesAt: '12:00' }],
+      },
+    };
+    const cutService = {
+      id: 'cut-1',
+      businessId: 'business-1',
+      name: 'Corte de cabello',
+      price: 25_000,
+      durationMinutes: 30,
+      active: true,
+    };
+
+    const morningReject = getScheduleRejectionReply(
+      {
+        status: 'invalid',
+        field: 'requestedTime',
+        reason: 'outside-hours',
+        service: cutService,
+        requestedStartsAt: new Date('2026-12-07T13:00:00.000Z'), // 8:00 a. m.
+      },
+      mondayMorningBusiness,
+      { requestedDate: new Date('2026-12-07T00:00:00.000Z') },
+    );
+
+    expect(morningReject).toContain(
+      'p. ej. 9:00 a. m., 9:30 a. m. o 10:00 a. m.',
+    );
+    expect(morningReject).not.toContain('3 pm');
+    expect(morningReject).not.toContain('15:00');
+
+    const promptForMorningBusiness = getFieldPrompt(
+      'requestedTime',
+      mondayMorningBusiness,
+    );
+    expect(promptForMorningBusiness).toContain('9:00 a. m. o 09:00');
+    expect(promptForMorningBusiness).not.toContain('3 pm');
+  });
 });
 
 describe('getUnrecognizedFieldReply', () => {

@@ -1,10 +1,11 @@
-﻿import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadBusinessConfig } from '../config/load-config.js';
 import {
   CalendarAccessError,
   GoogleCalendarConnector,
-  getGoogleCalendarWebUrl,
+  checkBarberCalendars,
+  type CalendarMetadataReader,
 } from '../connectors/google-calendar/google-calendar-connector.js';
 import { resolveGoogleCalendarAuthPaths } from '../connectors/google-calendar/google-calendar-auth.js';
 import type { WhatsAppConnector } from '../connectors/whatsapp/whatsapp-connector.js';
@@ -35,6 +36,14 @@ function traceStartup(step: string): void {
 export type LocalRuntimeEvent =
   | { type: 'config-ok'; configPath: string; businessName: string }
   | { type: 'calendar-ok'; calendarId: string }
+  | {
+      type: 'calendar-missing';
+      calendarId?: string;
+      barberId?: string;
+      barberName?: string;
+      status?: number;
+      reason?: string;
+    }
   | { type: 'qr'; qr: string }
   | { type: 'ready' }
   | { type: 'disconnected'; reason: string }
@@ -74,120 +83,59 @@ type CalendarLike = Pick<
   'listBusyAppointments' | 'createReservationEvent' | 'deleteReservationEvent'
 >;
 
-function persistBusinessConfig(configPath: string, business: ConfiguracionNegocio): void {
-  try {
-    // Persistir representación externa compatible (camelCase/estructura original esperada por load).
-    const external: any = {
-      businessId: business.businessId,
-      nombre: business.name,
-      zonaHoraria: business.timezone,
-      whatsappNumero: business.whatsappNumber,
-      calendarId: business.googleCalendarId,
-      servicios: business.services.map((s) => ({
-        id: s.id,
-        nombre: s.name,
-        ...(s.description ? { descripcion: s.description } : {}),
-        ...(s.aliases ? { aliases: s.aliases } : {}),
-        precio: s.price,
-        duracionMinutos: s.durationMinutes,
-        activo: s.active,
-        businessId: s.businessId,
-      })),
-      ...(business.paymentMethods ? { metodosPago: business.paymentMethods } : {}),
-      ...(business.businessHours ? { horariosAtencion: toExternalHours(business.businessHours) } : {}),
-      ...(business.closures
-        ? { cierres: business.closures.map((c) => ({ fecha: c.date, ...(c.reason ? { motivo: c.reason } : {}) })) }
-        : {}),
-      ...(business.bookingPolicy
-        ? {
-            politicaReservas: {
-              ...(business.bookingPolicy.minimumNoticeMinutes !== undefined
-                ? { anticipacionMinimaMinutos: business.bookingPolicy.minimumNoticeMinutes }
-                : {}),
-              ...(business.bookingPolicy.maxDaysAhead !== undefined
-                ? { maximoDiasAnticipacion: business.bookingPolicy.maxDaysAhead }
-                : {}),
-              ...(business.bookingPolicy.appointmentIntervalMinutes !== undefined
-                ? { intervaloAgendaMinutos: business.bookingPolicy.appointmentIntervalMinutes }
-                : {}),
-            },
-          }
-        : {}),
-      ...(business.barbers
-        ? {
-            barberos: business.barbers.map((b) => ({
-              id: b.id,
-              nombre: b.name,
-              activo: b.active,
-              ...((b as any).googleCalendarId ? { calendarId: (b as any).googleCalendarId } : {}),
-              ...((b as any).calendarUrl ? { calendarUrl: (b as any).calendarUrl } : {}),
-              ...((b as any).shareEmail ? { email: (b as any).shareEmail } : {}),
-              ...((b as any).serviceIds ? { serviceIds: (b as any).serviceIds } : {}),
-              ...((b as any).businessHours ? { horariosAtencion: toExternalHours((b as any).businessHours) } : {}),
-              ...((b as any).closures && (b as any).closures.length > 0
-                ? { cierres: (b as any).closures.map((c: any) => ({ fecha: c.date, ...(c.reason ? { motivo: c.reason } : {}) })) }
-                : {}),
-            })),
-          }
-        : {}),
-    };
-    writeFileSync(configPath, `${JSON.stringify(external, null, 2)}\n`, 'utf8');
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error(`No se pudo persistir la configuración actualizada (${configPath}): ${detail}`);
-  }
+export interface MissingCalendarNotice {
+  calendarId?: string;
+  barberId?: string;
+  barberName?: string;
+  status?: number;
+  reason?: string;
 }
 
-function toExternalHours(hours: any): any {
-  const out: any = {};
-  for (const [day, intervals] of Object.entries(hours ?? {})) {
-    if (!Array.isArray(intervals)) continue;
-    out[day] = intervals.map((i: any) => ({ abreA: i.opensAt, cierraA: i.closesAt }));
+function buildMissingCalendarsMessage(missing: MissingCalendarNotice[]): string {
+  const parts = missing.map((item) =>
+    item.calendarId
+      ? `${item.barberName ? `de "${item.barberName}"` : 'del negocio'} (${item.calendarId})`
+      : `${item.barberName ? `de "${item.barberName}"` : 'del negocio'} (sin calendario vinculado)`,
+  );
+  const causes: string[] = [];
+  if (missing.some((item) => !item.calendarId)) {
+    causes.push('hay barberos activos sin calendario vinculado');
   }
-  return out;
+  if (missing.some((item) => item.status === 403)) {
+    causes.push('ya no hay acceso a algunos calendarios de Google');
+  }
+  if (missing.some((item) => item.calendarId && item.status !== 403)) {
+    causes.push('algunos calendarios ya no existen en Google');
+  }
+  return `No se puede iniciar: ${causes.join('; ')}. Revisa: ${parts.join(', ')}. Crea uno nuevo o vincula uno existente desde «Barberos» antes de iniciar.`;
 }
 
+/**
+ * Calendario que, además de operar, avisa cuando Google ya no lo encuentra.
+ * La recreación no es automática: el dueño decide crear uno nuevo o vincular
+ * otro existente desde la sección «Barberos» (política de baja segura).
+ */
 function wrapCalendarWithRecovery(
   calendar: CalendarLike,
   business: ConfiguracionNegocio,
-  configPath: string,
+  onMissing: (notice: MissingCalendarNotice) => void,
 ): CalendarLike {
-  const heal = async (failedCalendarId: string): Promise<string | null> => {
-    const barber = (business.barbers ?? []).find((b) => b.googleCalendarId === failedCalendarId);
-    if (!barber) return null;
-    const creator = (calendar as any).createSecondaryCalendar as
-      | ((summary: string, timeZone: string) => Promise<{ id: string }>)
-      | undefined;
-    if (!creator) return null;
-    try {
-      const created = await creator.call(calendar, `${business.name} - ${barber.name}`, business.timezone);
-      (barber as any).googleCalendarId = created.id;
-      (barber as any).calendarUrl = getGoogleCalendarWebUrl(created.id);
-      const activeBarbers = (business.barbers ?? []).filter((b) => b.active && (b as any).googleCalendarId);
-      if (!business.googleCalendarId || business.googleCalendarId === failedCalendarId) {
-        (business as any).googleCalendarId = activeBarbers[0]?.googleCalendarId ?? created.id;
-      }
-      persistBusinessConfig(configPath, business);
-      console.info(`Calendario recreado para barbero "${barber.name}" (${barber.id}): ${created.id}`);
-      return created.id;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      console.error(`No se pudo recrear el calendario del barbero "${barber.name}": ${detail}`);
-      return null;
-    }
+  const describeMissing = (calendarId: string, error: CalendarAccessError): MissingCalendarNotice => {
+    const barber = (business.barbers ?? []).find((b) => b.googleCalendarId === calendarId);
+    return {
+      calendarId: error.calendarId || calendarId,
+      ...(barber ? { barberId: barber.id, barberName: barber.name } : {}),
+      ...(error.status !== undefined ? { status: error.status } : {}),
+      ...(error.reason ? { reason: error.reason } : {}),
+    };
   };
 
-  const withRetry = async <T>(biz: ConfiguracionNegocio, op: () => Promise<T>): Promise<T> => {
-    const failedCalendarId = biz.googleCalendarId;
+  const run = async <T>(biz: ConfiguracionNegocio, op: () => Promise<T>): Promise<T> => {
     try {
       return await op();
     } catch (error) {
-      if (error instanceof CalendarAccessError && error.status === 404) {
-        const newId = await heal(failedCalendarId);
-        if (newId) {
-          (biz as any).googleCalendarId = newId;
-          return await op();
-        }
+      if (error instanceof CalendarAccessError && (error.status === 404 || error.status === 410 || error.status === 403)) {
+        onMissing(describeMissing(biz.googleCalendarId, error));
       }
       throw error;
     }
@@ -195,11 +143,11 @@ function wrapCalendarWithRecovery(
 
   return {
     listBusyAppointments: (biz, from, to, excludeReservationId) =>
-      withRetry(biz, () => calendar.listBusyAppointments(biz, from, to, excludeReservationId)),
+      run(biz, () => calendar.listBusyAppointments(biz, from, to, excludeReservationId)),
     createReservationEvent: (biz, reservation) =>
-      withRetry(biz, () => calendar.createReservationEvent(biz, reservation)),
+      run(biz, () => calendar.createReservationEvent(biz, reservation)),
     deleteReservationEvent: (biz, reservation) =>
-      withRetry(biz, () => calendar.deleteReservationEvent(biz, reservation)),
+      run(biz, () => calendar.deleteReservationEvent(biz, reservation)),
   };
 }
 
@@ -268,30 +216,113 @@ export function createLocalRuntime(options: LocalRuntimeOptions = {}): LocalRunt
     emit({ type: 'config-ok', configPath: paths.businessConfigPath, businessName: business.name });
     traceStartup('start:calendar-create-before');
     const rawCalendar = await createCalendar(paths);
-    const calendar = wrapCalendarWithRecovery(rawCalendar, business, paths.businessConfigPath);
+    const missingCalendars: MissingCalendarNotice[] = [];
+    const reportedMissing = new Set<string>();
+    const reportMissing = (notice: MissingCalendarNotice): void => {
+      const key = `${notice.barberId ?? ''}|${notice.calendarId ?? ''}`;
+      if (reportedMissing.has(key)) return;
+      reportedMissing.add(key);
+      missingCalendars.push(notice);
+      emit({ type: 'calendar-missing', ...notice });
+    };
+    const calendar = wrapCalendarWithRecovery(rawCalendar, business, reportMissing);
     traceStartup('start:calendar-created');
+
+    // Comprobar que cada calendario siga existiendo en Google y no solo que la
+    // API de eventos responda: un calendario en papelera puede seguir
+    // resolviendo por ID y operar por error. El dueño decide cómo reemplazarlo.
+    const partialReader = rawCalendar as unknown as Partial<CalendarMetadataReader>;
+    const metadataReader =
+      typeof partialReader.getCalendarMetadata === 'function'
+        ? (rawCalendar as unknown as CalendarMetadataReader)
+        : undefined;
+    const hasLinkedCalendar = (calendarId: string | undefined): calendarId is string =>
+      Boolean(calendarId && calendarId.trim() && calendarId.trim() !== 'pending-calendar');
+
+    const barbers = business.barbers ?? [];
+    const activeBarbers = barbers.filter((b) => b.active);
+    const barbersToCheck = activeBarbers.filter((b) => hasLinkedCalendar(b.googleCalendarId));
+    for (const barber of activeBarbers) {
+      if (!hasLinkedCalendar(barber.googleCalendarId)) {
+        reportMissing({
+          barberId: barber.id,
+          barberName: barber.name,
+          reason: 'Este barbero activo no tiene un calendario vinculado.',
+        });
+      }
+    }
+    if (barbers.length > 0 && activeBarbers.length === 0) {
+      throw new Error(
+        'No se puede iniciar: todos los barberos registrados están inactivos. Activa al menos uno en «Barberos» antes de iniciar.',
+      );
+    }
+    if (metadataReader) {
+      const checks = await checkBarberCalendars(metadataReader, business);
+      for (const item of checks) {
+        if (item.state === 'ok' || item.state === 'unlinked') continue;
+        reportMissing({
+          calendarId: item.calendarId,
+          barberId: item.barberId,
+          barberName: item.barberName,
+          ...(item.state === 'forbidden' ? { status: 403 } : {}),
+          ...(item.state === 'missing' ? { status: 404 } : {}),
+          ...(item.message ? { reason: item.message } : {}),
+        });
+      }
+      const businessCalendar = business.googleCalendarId?.trim();
+      if (barbers.length === 0 && hasLinkedCalendar(businessCalendar)) {
+        const metadata = await metadataReader.getCalendarMetadata(businessCalendar);
+        if (!metadata) {
+          reportMissing({
+            calendarId: businessCalendar,
+            status: 404,
+            reason: 'Google ya no encuentra este calendario; puede haber sido eliminado.',
+          });
+        }
+      }
+    }
+
     const calendarCheckFrom = new Date();
     const calendarCheckTo = new Date(calendarCheckFrom.getTime() + 60_000);
-    const barbersToCheck = (business.barbers ?? []).filter(
-      (b) => b.active && b.googleCalendarId?.trim(),
-    );
     if (barbersToCheck.length > 0) {
       for (const barber of barbersToCheck) {
+        try {
+          await calendar.listBusyAppointments(
+            { ...business, googleCalendarId: barber.googleCalendarId! },
+            calendarCheckFrom,
+            calendarCheckTo,
+          );
+        } catch (error) {
+          if (error instanceof CalendarAccessError && (error.status === 404 || error.status === 410 || error.status === 403)) {
+            // El calendario envolvente ya emitió el aviso con el barbero.
+            continue;
+          }
+          throw error;
+        }
+      }
+    } else if (barbers.length === 0 && hasLinkedCalendar(business.googleCalendarId)) {
+      try {
         await calendar.listBusyAppointments(
-          { ...business, googleCalendarId: barber.googleCalendarId! },
+          business,
           calendarCheckFrom,
           calendarCheckTo,
         );
+      } catch (error) {
+        if (!(error instanceof CalendarAccessError && (error.status === 404 || error.status === 410 || error.status === 403))) {
+          throw error;
+        }
       }
-    } else if (business.googleCalendarId && business.googleCalendarId !== 'pending-calendar') {
-      await calendar.listBusyAppointments(
-        business,
-        calendarCheckFrom,
-        calendarCheckTo,
-      );
-    } else {
-      console.warn(
-        'No hay calendarios configurados para verificar; crea/asigna calendarios (p.ej. "Crear calendarios faltantes") antes de operar.',
+    } else if (missingCalendars.length === 0) {
+      reportMissing({
+        reason: 'El negocio aún no tiene un calendario de Google vinculado.',
+      });
+    }
+    if (missingCalendars.length > 0) {
+      throw new CalendarAccessError(
+        buildMissingCalendarsMessage(missingCalendars),
+        missingCalendars[0].calendarId ?? '',
+        missingCalendars[0].status,
+        missingCalendars[0].reason,
       );
     }
     traceStartup('start:calendar-check-ok');

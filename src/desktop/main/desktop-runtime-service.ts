@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { loadBusinessConfig } from '../../config/load-config.js';
 import { createLocalRuntime } from '../../runtime/local-runtime.js';
 import type { LocalRuntimeEvent } from '../../runtime/local-runtime.js';
 import type { AppPaths } from '../../runtime/app-paths.js';
@@ -7,6 +9,7 @@ import type {
   DesktopStatusSnapshot,
   DiagnosticEvent,
   DiagnosticSnapshot,
+  MissingCalendarSummary,
   RuntimeUiState,
 } from '../shared/ipc.js';
 import { DiagnosticsStore } from './diagnostics.js';
@@ -103,6 +106,7 @@ export class DesktopRuntimeService {
       state: 'starting',
       detail: 'Iniciando Seresta Local...',
       whatsappQrDataUrl: undefined,
+      missingCalendars: undefined,
       components: {
         whatsapp: { state: 'starting', label: 'Conectando', detail: 'Preparando la conexión de WhatsApp.' },
         calendar: { state: 'starting', label: 'Verificando', detail: 'Comprobando acceso a Google Calendar.' },
@@ -145,6 +149,7 @@ export class DesktopRuntimeService {
         detail:
           'Detenido. Puedes iniciarlo cuando quieras. Si ves alguna ventana de WhatsApp abierta, ciérrala.',
         whatsappQrDataUrl: undefined,
+        missingCalendars: undefined,
         components: stoppedComponents(),
       });
     } finally {
@@ -335,6 +340,41 @@ export class DesktopRuntimeService {
   }
 
   private async startSimulated(): Promise<void> {
+    const paths = this.getPaths();
+    if (existsSync(paths.businessConfigPath)) {
+      const business = loadBusinessConfig(paths.businessConfigPath);
+      await this.handleRuntimeEvent({
+        type: 'config-ok',
+        configPath: paths.businessConfigPath,
+        businessName: business.name,
+      });
+      const barbers = business.barbers ?? [];
+      const activeBarbers = barbers.filter((b) => b.active);
+      if (barbers.length > 0 && activeBarbers.length === 0) {
+        throw new Error(
+          'No se puede iniciar: todos los barberos registrados están inactivos. Activa al menos uno en «Barberos» antes de iniciar.',
+        );
+      }
+      let unlinkedCount = 0;
+      for (const barber of activeBarbers) {
+        const calId = barber.googleCalendarId?.trim();
+        if (!calId || calId === 'pending-calendar') {
+          unlinkedCount += 1;
+          await this.handleRuntimeEvent({
+            type: 'calendar-missing',
+            barberId: barber.id,
+            barberName: barber.name,
+            reason: 'Este barbero activo no tiene un calendario vinculado.',
+          });
+        }
+      }
+      if (unlinkedCount > 0) {
+        throw new Error(
+          'No se puede iniciar: hay barberos activos sin calendario vinculado.',
+        );
+      }
+    }
+
     let qrTimer: ReturnType<typeof setTimeout> | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
     const simulated: RuntimeLike = {
@@ -378,11 +418,15 @@ export class DesktopRuntimeService {
         this.update({
           ...this.status,
           calendarId: event.calendarId,
+          missingCalendars: undefined,
           components: {
             ...this.status.components,
             calendar: { state: 'ok', label: 'Conectado', detail: 'Acceso al calendario verificado.' },
           },
         });
+        break;
+      case 'calendar-missing':
+        this.recordMissingCalendar(event);
         break;
       case 'qr':
         await this.handleQr(event.qr);
@@ -529,15 +573,99 @@ export class DesktopRuntimeService {
     }
   }
 
+  private recordMissingCalendar(event: {
+    calendarId?: string;
+    barberId?: string;
+    barberName?: string;
+    status?: number;
+    reason?: string;
+  }): void {
+    const key = (item: { barberId?: string; calendarId?: string }): string =>
+      `${item.barberId ?? ''}|${item.calendarId ?? ''}`;
+    const current = this.status.missingCalendars ?? [];
+    const next: MissingCalendarSummary[] = current.filter((item) => key(item) !== key(event));
+    next.push({
+      ...(event.calendarId ? { calendarId: event.calendarId } : {}),
+      ...(event.barberId ? { barberId: event.barberId } : {}),
+      ...(event.barberName ? { barberName: event.barberName } : {}),
+      ...(event.status !== undefined ? { status: event.status } : {}),
+      ...(event.reason ? { reason: event.reason } : {}),
+    });
+    this.diagnostics.add(
+      'warning',
+      `Calendario no disponible: ${event.barberName ?? event.calendarId ?? 'sin identificar'}.`,
+    );
+    this.update({
+      ...this.status,
+      missingCalendars: next,
+      components: {
+        ...this.status.components,
+        calendar: {
+          state: 'action-required',
+          label: event.calendarId
+            ? event.status === 403
+              ? 'Calendario sin acceso'
+              : 'Calendario no encontrado'
+            : 'Calendario pendiente',
+          detail: this.describeMissingCalendars(next),
+          action: 'open-barbers',
+          actionLabel: 'Revisar calendarios',
+        },
+      },
+    });
+  }
+
+  private describeMissingCalendars(missing: MissingCalendarSummary[]): string {
+    const nameOf = (item: MissingCalendarSummary): string =>
+      item.barberName ? `«${item.barberName}»` : 'el negocio';
+    const unlinked = missing.filter((item) => !item.calendarId).map(nameOf);
+    const broken = missing.filter((item) => item.calendarId).map(nameOf);
+    const parts: string[] = [];
+    if (unlinked.length > 0) parts.push(`${unlinked.join(', ')} sin calendario vinculado`);
+    if (broken.length > 0) parts.push(`${broken.join(', ')} con calendario eliminado o sin acceso`);
+    return `Revisa ${parts.join('; ')}. Crea un calendario nuevo o vincula uno existente desde «Barberos».`;
+  }
+
   private handleStartError(message: string): void {
     this.runtime = null;
     this.diagnostics.add('error', `No se pudo iniciar: ${message}`);
+    const missing = this.status.missingCalendars ?? [];
+    if (missing.length > 0) {
+      this.update({
+        state: 'error',
+        detail: 'No se pudo iniciar: revisa los calendarios de tus barberos.',
+        whatsappQrDataUrl: undefined,
+        missingCalendars: missing,
+        components: {
+          whatsapp: {
+            state: 'idle',
+            label: 'Sin iniciar',
+            detail: 'Se iniciará cuando los calendarios estén listos.',
+            action: 'retry',
+            actionLabel: 'Reintentar',
+          },
+          calendar: {
+            state: 'action-required',
+            label: missing.some((item) => item.calendarId)
+              ? 'Calendario no encontrado'
+              : 'Calendario pendiente',
+            detail: this.describeMissingCalendars(missing),
+            action: 'open-barbers',
+            actionLabel: 'Revisar calendarios',
+          },
+          inbox: { state: 'idle', label: 'En espera', detail: 'Se activará cuando el inicio sea exitoso.' },
+        },
+      });
+      return;
+    }
     const calendarProblem = isCalendarAuthProblem(message);
     const invalidGrant = /invalid_grant/i.test(message);
     if (invalidGrant) void this.cleanupInvalidGrantTokens();
     this.update({
       state: 'error',
-      detail: 'No se pudo iniciar Seresta Local. Revisa los detalles y vuelve a intentar.',
+      detail: calendarProblem
+        ? 'No se pudo iniciar Seresta Local: falta conectar o reautorizar Google Calendar.'
+        : (message || 'No se pudo iniciar Seresta Local. Revisa los detalles y vuelve a intentar.'),
       whatsappQrDataUrl: undefined,
       components: {
         whatsapp: {

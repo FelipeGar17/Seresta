@@ -14,13 +14,14 @@ export interface Env {
   DB: D1Database;
   GOOGLE_OAUTH_CLIENT_ID: string;
   GOOGLE_OAUTH_CLIENT_SECRET: string;
+  GOOGLE_TEST_CALENDAR_ID: string;
 }
 
 interface OAuthStateRow {
   code_verifier: string;
 }
 
-const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 const jsonResponse = (
@@ -57,9 +58,13 @@ const beginAuthorization = async (
   requestUrl: URL,
   env: Env,
 ): Promise<Response> => {
-  if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET) {
+  if (
+    !env.GOOGLE_OAUTH_CLIENT_ID ||
+    !env.GOOGLE_OAUTH_CLIENT_SECRET ||
+    !env.GOOGLE_TEST_CALENDAR_ID
+  ) {
     return jsonResponse(503, {
-      error: 'Local Google OAuth client credentials are not configured.',
+      error: 'Google OAuth credentials and a test Calendar ID are required.',
     });
   }
 
@@ -143,8 +148,8 @@ const completeAuthorization = async (
   const calendar = google.calendar({ version: 'v3', auth: oauthClient });
   let stage = 'authorization code exchange';
   let refreshToken: string | undefined;
-  let temporaryCalendarId: string | undefined;
-  const cleanupFailures: Array<'calendar' | 'token'> = [];
+  let temporaryEventId: string | undefined;
+  const cleanupFailures: Array<'event' | 'token'> = [];
 
   try {
     const { tokens } = await oauthClient.getToken({
@@ -161,28 +166,44 @@ const completeAuthorization = async (
     }
 
     oauthClient.setCredentials(tokens);
-    stage = 'temporary Calendar creation';
-    const created = await calendar.calendars.insert({
+    const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+    const endsAt = new Date(startsAt.getTime() + 60 * 1000);
+    const summary = `Seresta temporary Cloudflare validation ${crypto.randomUUID()}`;
+    stage = 'temporary event creation';
+    const created = await calendar.events.insert({
+      calendarId: env.GOOGLE_TEST_CALENDAR_ID,
       requestBody: {
-        summary: `Seresta OAuth validation ${crypto.randomUUID()}`,
+        summary,
+        visibility: 'private',
+        transparency: 'transparent',
+        start: { dateTime: startsAt.toISOString() },
+        end: { dateTime: endsAt.toISOString() },
       },
     });
-    temporaryCalendarId = created.data.id ?? undefined;
-    if (!temporaryCalendarId) {
-      throw new Error('Google did not return the temporary calendar ID.');
+    temporaryEventId = created.data.id ?? undefined;
+    if (!temporaryEventId) {
+      throw new Error('Google did not return the temporary event ID.');
     }
 
-    stage = 'temporary Calendar read';
-    const read = await calendar.calendars.get({
-      calendarId: temporaryCalendarId,
+    stage = 'temporary event read';
+    const read = await calendar.events.get({
+      calendarId: env.GOOGLE_TEST_CALENDAR_ID,
+      eventId: temporaryEventId,
     });
-    if (read.data.id !== temporaryCalendarId) {
-      throw new Error('Google returned a different Calendar ID.');
+    if (
+      read.data.id !== temporaryEventId ||
+      read.data.summary !== summary ||
+      read.data.transparency !== 'transparent'
+    ) {
+      throw new Error('Google returned an unexpected temporary event.');
     }
 
-    stage = 'temporary Calendar deletion';
-    await calendar.calendars.delete({ calendarId: temporaryCalendarId });
-    temporaryCalendarId = undefined;
+    stage = 'temporary event deletion';
+    await calendar.events.delete({
+      calendarId: env.GOOGLE_TEST_CALENDAR_ID,
+      eventId: temporaryEventId,
+    });
+    temporaryEventId = undefined;
 
     stage = 'refresh-token validation';
     oauthClient.setCredentials({ refresh_token: issuedRefreshToken });
@@ -195,16 +216,20 @@ const completeAuthorization = async (
     return jsonResponse(200, {
       status: 'validated',
       scope: CALENDAR_SCOPE,
-      calendarCreatedReadAndDeleted: true,
+      eventCreatedReadAndDeleted: true,
+      eventWasTransparent: true,
       refreshTokenValidatedAndRevoked: true,
       tokensPersisted: false,
     });
   } catch {
-    if (temporaryCalendarId) {
+    if (temporaryEventId) {
       try {
-        await calendar.calendars.delete({ calendarId: temporaryCalendarId });
+        await calendar.events.delete({
+          calendarId: env.GOOGLE_TEST_CALENDAR_ID,
+          eventId: temporaryEventId,
+        });
       } catch {
-        cleanupFailures.push('calendar');
+        cleanupFailures.push('event');
       }
     }
     if (refreshToken) {

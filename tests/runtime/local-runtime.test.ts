@@ -1,5 +1,6 @@
-﻿import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createLocalRuntime } from '../../src/runtime/local-runtime.js';
+import { CalendarAccessError } from '../../src/connectors/google-calendar/google-calendar-connector.js';
 import { openSqliteStorage } from '../../src/core/storage/sqlite-storage.js';
 import type { WhatsAppConnector } from '../../src/connectors/whatsapp/whatsapp-connector.js';
 
@@ -76,5 +77,173 @@ describe('createLocalRuntime', () => {
     await runtime.stop('test');
     expect(closed).toBe(true);
     expect(events).toContain('stopped');
+  });
+
+  it('avisa cuando el calendario de un barbero no existe y no lo recrea solo', async () => {
+    const events: string[] = [];
+    const withBarber = {
+      ...business,
+      barbers: [
+        { id: 'ana', name: 'Ana', active: true, googleCalendarId: 'cal-ana@example.com' },
+      ],
+    };
+    const createSecondaryCalendar = vi.fn(async () => ({ id: 'cal-recreada' }));
+    const runtime = createLocalRuntime({
+      paths: {
+        businessConfigPath: 'custom/negocio.json',
+        sqliteDatabasePath: ':memory:',
+      },
+      deps: {
+        loadBusiness: () => withBarber,
+        createCalendar: async () =>
+          ({
+            async listBusyAppointments() {
+              throw new CalendarAccessError(
+                'No se encontró el calendario configurado',
+                'cal-ana@example.com',
+                404,
+                'notFound',
+              );
+            },
+            async createReservationEvent() {
+              return 'evt';
+            },
+            async deleteReservationEvent() {},
+            createSecondaryCalendar,
+          }) as any,
+        openStorage: () => openSqliteStorage(':memory:'),
+        createWhatsApp: () => {
+          throw new Error('WhatsApp no debe iniciarse con un calendario faltante.');
+        },
+      },
+      maintenanceIntervalMs: 60_000,
+      onEvent: (event) => events.push(event.type),
+    });
+
+    await expect(runtime.start()).rejects.toThrow(/Ana/);
+    expect(events).toContain('calendar-missing');
+    expect(events).not.toContain('calendar-ok');
+    expect(createSecondaryCalendar).not.toHaveBeenCalled();
+  });
+
+  it('no inicia si el calendario del barbero ya no está en la lista de Google', async () => {
+    const events: string[] = [];
+    const withBarber = {
+      ...business,
+      barbers: [
+        { id: 'ana', name: 'Ana', active: true, googleCalendarId: 'cal-ana@example.com' },
+      ],
+    };
+    const runtime = createLocalRuntime({
+      paths: {
+        businessConfigPath: 'custom/negocio.json',
+        sqliteDatabasePath: ':memory:',
+      },
+      deps: {
+        loadBusiness: () => withBarber,
+        createCalendar: async () =>
+          ({
+            // La API de eventos aún responde: el calendario está en papelera.
+            async listBusyAppointments() {
+              return [];
+            },
+            async createReservationEvent() {
+              return 'evt';
+            },
+            async deleteReservationEvent() {},
+            async getCalendarMetadata() {
+              return { id: 'cal-ana@example.com' };
+            },
+            async listCalendars() {
+              return [];
+            },
+          }) as any,
+        openStorage: () => openSqliteStorage(':memory:'),
+        createWhatsApp: () => {
+          throw new Error('WhatsApp no debe iniciarse con un calendario eliminado.');
+        },
+      },
+      maintenanceIntervalMs: 60_000,
+      onEvent: (event) => events.push(event.type),
+    });
+
+    await expect(runtime.start()).rejects.toThrow(/Ana/);
+    expect(events).toContain('calendar-missing');
+    expect(events).not.toContain('calendar-ok');
+  });
+
+  it('no inicia si un barbero activo no tiene calendario vinculado', async () => {
+    const events: string[] = [];
+    const withUnlinked = {
+      ...business,
+      barbers: [{ id: 'ana', name: 'Ana', active: true }],
+    };
+    const runtime = createLocalRuntime({
+      paths: {
+        businessConfigPath: 'custom/negocio.json',
+        sqliteDatabasePath: ':memory:',
+      },
+      deps: {
+        loadBusiness: () => withUnlinked,
+        createCalendar: async () =>
+          ({
+            async listBusyAppointments() {
+              return [];
+            },
+            async createReservationEvent() {
+              return 'evt';
+            },
+            async deleteReservationEvent() {},
+          }) as any,
+        openStorage: () => openSqliteStorage(':memory:'),
+        createWhatsApp: () => {
+          throw new Error('WhatsApp no debe iniciarse sin calendario de barbero.');
+        },
+      },
+      maintenanceIntervalMs: 60_000,
+      onEvent: (event) => events.push(event.type),
+    });
+
+    await expect(runtime.start()).rejects.toThrow(/sin calendario/i);
+    expect(events).toContain('calendar-missing');
+    expect(events).not.toContain('calendar-ok');
+  });
+
+  it('no inicia si el calendario único o del barbero quedó en estado pending-calendar', async () => {
+    const events: string[] = [];
+    const withPending = {
+      ...business,
+      googleCalendarId: 'pending-calendar',
+      barbers: [{ id: 'ana', name: 'Ana', active: true, googleCalendarId: 'pending-calendar' }],
+    };
+    const runtime = createLocalRuntime({
+      paths: {
+        businessConfigPath: 'custom/negocio.json',
+        sqliteDatabasePath: ':memory:',
+      },
+      deps: {
+        loadBusiness: () => withPending,
+        createCalendar: async () =>
+          ({
+            async listBusyAppointments() {
+              return [];
+            },
+            async createReservationEvent() {
+              return 'evt';
+            },
+            async deleteReservationEvent() {},
+          }) as any,
+        openStorage: () => openSqliteStorage(':memory:'),
+        createWhatsApp: () => {
+          throw new Error('WhatsApp no debe iniciarse con pending-calendar.');
+        },
+      },
+      maintenanceIntervalMs: 60_000,
+      onEvent: (event) => events.push(event.type),
+    });
+
+    await expect(runtime.start()).rejects.toThrow(/sin calendario/i);
+    expect(events).toContain('calendar-missing');
+    expect(events).not.toContain('calendar-ok');
   });
 });

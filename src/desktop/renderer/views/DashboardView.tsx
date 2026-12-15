@@ -37,6 +37,7 @@ import type { BarberSummary, JsonObject } from '../config-model.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
 import {
   bannerFor,
+  hasCalendarProblem,
   mascotAssetPath,
   needsCalendarReauth,
   toneForComponent,
@@ -259,6 +260,17 @@ export function DashboardView(props: DashboardViewProps) {
   }
 
   function renderComponentAction(component: ComponentStatus) {
+    if (component.action === 'open-barbers') {
+      return (
+        <button
+          type="button"
+          class="btn btn-sm btn-warning-solid"
+          onClick={() => props.onNavigate({ section: 'barbers' })}
+        >
+          {component.actionLabel ?? 'Revisar calendarios'}
+        </button>
+      );
+    }
     if (component.action === 'reauthorize-calendar') {
       return (
         <button
@@ -359,7 +371,7 @@ export function DashboardView(props: DashboardViewProps) {
           <div class="hero-banner-copy">
             <h2 class="hero-banner-title">{banner.title}</h2>
             <p class="hero-banner-sub">{banner.subtitle}</p>
-            {(configMissingOrInvalid || needsCalendarReauth(props.status)) && (
+            {(configMissingOrInvalid || hasCalendarProblem(props.status) || needsCalendarReauth(props.status)) && (
               <div class="hero-banner-actions">
                 {configMissingOrInvalid && (
                   <button
@@ -368,6 +380,15 @@ export function DashboardView(props: DashboardViewProps) {
                     onClick={() => props.onNavigate({ section: 'config', tab: 'general' })}
                   >
                     Completar configuración
+                  </button>
+                )}
+                {hasCalendarProblem(props.status) && (
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-dark"
+                    onClick={() => props.onNavigate({ section: 'barbers' })}
+                  >
+                    Revisar calendarios
                   </button>
                 )}
                 {needsCalendarReauth(props.status) && (

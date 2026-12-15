@@ -8,10 +8,12 @@ import {
 } from './booking-date-policy.js';
 import {
   getBusinessDateOnly,
+  getDateOnly,
   getLocalTimeMinutes,
   getWeekdayOfDateOnly,
 } from '../time/business-time.js';
 import {
+  formatMinutesAsTime,
   getAppointmentIntervalMinutes,
   getAppointmentOccupancy,
   getDayScheduleSegments,
@@ -19,6 +21,7 @@ import {
   isValidAppointmentInterval,
   isValidBusinessHoursSchedule,
   type AppointmentOccupancy,
+  type BusinessHoursSegment,
 } from './appointment-schedule.js';
 
 export type BusinessHoursValidationReason =
@@ -177,4 +180,81 @@ export function validateBusinessHours(
   }
 
   return { valid: true, value: occupancy };
+}
+
+/**
+ * Cuando una solicitud falla por `outside-hours`, identifica si el inicio sí
+ * cae dentro de un tramo abierto pero la duración del servicio excede el cierre
+ * de ese tramo (p. ej. 11:45 con un servicio de 30 min cerrando a las 12:00).
+ * Devuelve `undefined` si la hora de inicio está fuera de todo tramo abierto.
+ */
+export function findOverrunScheduleSegment(
+  business: ConfiguracionNegocio,
+  startsAt: Date,
+  durationMinutes: number,
+): BusinessHoursSegment | undefined {
+  if (
+    !isValidDate(startsAt) ||
+    !Number.isFinite(durationMinutes) ||
+    durationMinutes <= 0
+  ) {
+    return undefined;
+  }
+
+  const dateOnly = getBusinessDateOnly(startsAt, business.timezone);
+  const weekday = getWeekdayOfDateOnly(dateOnly);
+  const segments = getDayScheduleSegments(business.businessHours, weekday);
+  if (!segments) return undefined;
+
+  const startMinutes = getLocalTimeMinutes(startsAt, business.timezone);
+  return segments.find(
+    (segment) =>
+      startMinutes >= segment.opensAt &&
+      startMinutes < segment.closesAt &&
+      startMinutes + durationMinutes > segment.closesAt,
+  );
+}
+
+/**
+ * Resuelve una hora de 12 h sin periodo ("9:00", "a las 4") cuando exactamente
+ * una de sus dos interpretaciones (mañana vs. tarde/noche) cae dentro de un
+ * tramo abierto para esa fecha. Operación 100 % local (0 consultas a Calendar).
+ */
+export function disambiguateTimeByBusinessHours(
+  business: ConfiguracionNegocio,
+  dateOnly: Date,
+  ambiguousTime: { hour: number; minute: number },
+): string | undefined {
+  if (
+    !isValidDate(dateOnly) ||
+    !Number.isInteger(ambiguousTime.hour) ||
+    ambiguousTime.hour < 1 ||
+    ambiguousTime.hour > 12 ||
+    !Number.isInteger(ambiguousTime.minute) ||
+    ambiguousTime.minute < 0 ||
+    ambiguousTime.minute > 59
+  ) {
+    return undefined;
+  }
+
+  const normalizedDate = getDateOnly(dateOnly);
+  const weekday = getWeekdayOfDateOnly(normalizedDate);
+  const segments = getDayScheduleSegments(business.businessHours, weekday);
+  if (!segments || segments.length === 0) return undefined;
+
+  const amHour = ambiguousTime.hour === 12 ? 0 : ambiguousTime.hour;
+  const pmHour = ambiguousTime.hour === 12 ? 12 : ambiguousTime.hour + 12;
+  const amMinutes = amHour * 60 + ambiguousTime.minute;
+  const pmMinutes = pmHour * 60 + ambiguousTime.minute;
+
+  const isInsideAnySegment = (minutes: number): boolean =>
+    segments.some(
+      (segment) => minutes >= segment.opensAt && minutes < segment.closesAt,
+    );
+
+  const amFits = isInsideAnySegment(amMinutes);
+  const pmFits = isInsideAnySegment(pmMinutes);
+  if (amFits === pmFits) return undefined;
+
+  return formatMinutesAsTime(amFits ? amMinutes : pmMinutes);
 }

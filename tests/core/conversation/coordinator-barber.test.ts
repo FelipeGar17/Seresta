@@ -320,6 +320,7 @@ describe('selección de barbero', () => {
   });
 
   it('muestra el horario del barbero (no el general) cuando la hora queda fuera de su tramo', async () => {
+    let calendarCalls = 0;
     const business = createBusiness([
       {
         id: 'barber-ana',
@@ -327,15 +328,33 @@ describe('selección de barbero', () => {
         active: true,
         googleCalendarId: 'calendar-ana',
         businessHours: {
-          friday: [{ opensAt: '10:00', closesAt: '14:00' }],
+          friday: [{ opensAt: '09:00', closesAt: '12:00' }],
         },
       },
     ]);
-    const { say } = createHarness(business, emptyCalendar());
+    const { say } = createHarness(
+      business,
+      emptyCalendar(() => {
+        calendarCalls += 1;
+      }),
+    );
 
-    const rejected = await say('Quiero un corte mañana a las 4 pm');
-    expect(rejected.reply).toContain('10:00–14:00');
+    const rejected = await say('Quiero un corte mañana a las 3 pm');
+    expect(rejected.reply).toContain('09:00–12:00');
     expect(rejected.reply).not.toContain('08:00–18:00');
+    expect(rejected.reply).not.toContain('Ej.: 3 pm');
+    expect(rejected.reply).not.toContain('15:00');
+    expect(rejected.reply).toContain(
+      'p. ej. 10:30 a. m., 11:00 a. m. o 11:30 a. m.',
+    );
+    expect(calendarCalls).toBe(0);
+
+    const misaligned = await say('9:15 am');
+    expect(misaligned.reply).toContain(
+      'p. ej. 9:00 a. m., 9:30 a. m. o 10:00 a. m.',
+    );
+    expect(misaligned.reply).not.toContain('Ej.: 3 pm');
+    expect(calendarCalls).toBe(0);
   });
 
   it('reintenta la confirmación tras fallo parcial de calendario reutilizando la reserva pending', async () => {

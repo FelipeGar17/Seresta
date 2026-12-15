@@ -1,42 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import type { ReservationCalendar } from '../../../src/core/reservations/reservation-calendar.js';
 import { parseBusinessConfig } from '../../../src/config/load-config.js';
 import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
 import { withDefaultBarber } from './barber-test-config.js';
 
-// Jueves; "mañana" = viernes 2026-10-16. El viernes se atiende de 08:00 a 18:00.
+// Jueves; "mañana" = viernes 2026-10-16.
 const now = new Date('2026-10-15T15:00:00.000Z');
 
-const business = (): ConfiguracionNegocio =>
-  withDefaultBarber(parseBusinessConfig({
-    businessId: 'business-1',
-    nombre: 'Barbería',
-    zonaHoraria: 'America/Bogota',
-    whatsappNumero: '+573000000000',
-    calendarId: 'calendar-1',
-    servicios: [
-      {
-        id: 'cut-1',
-        nombre: 'Corte de cabello',
-        aliases: ['corte'],
-        precio: 25_000,
-        duracionMinutos: 30,
-        activo: true,
+const createBusiness = (
+  opensAt = '06:00',
+  closesAt = '19:00',
+): ConfiguracionNegocio =>
+  withDefaultBarber(
+    parseBusinessConfig({
+      businessId: 'business-1',
+      nombre: 'Barbería',
+      zonaHoraria: 'America/Bogota',
+      whatsappNumero: '+573000000000',
+      calendarId: 'calendar-1',
+      servicios: [
+        {
+          id: 'cut-1',
+          nombre: 'Corte de cabello',
+          aliases: ['corte'],
+          precio: 25_000,
+          duracionMinutos: 30,
+          activo: true,
+        },
+      ],
+      horariosAtencion: {
+        friday: [{ abreA: opensAt, cierraA: closesAt }],
       },
-    ],
-    horariosAtencion: {
-      friday: [{ abreA: '08:00', cierraA: '18:00' }],
-    },
-  }));
+    }),
+  );
 
-const setup = () => {
+const setup = (
+  config: ConfiguracionNegocio = createBusiness(),
+  calendar?: ReservationCalendar,
+) => {
   const store = new MemoryConversationStore();
   const coordinator = new ConversationCoordinator(store, {
     now: () => now,
     idFactory: () => 'conversation-1',
+    ...(calendar ? { calendar } : {}),
   });
-  const config = business();
   const say = (message: string) =>
     coordinator.handleMessage({
       business: config,
@@ -55,39 +64,54 @@ const untilTime = async (say: ReturnType<typeof setup>['say']) => {
 
 const FRIDAY = new Date('2026-10-16T00:00:00.000Z');
 
-describe('coordinador — hora ambigua', () => {
-  it('«a las 4» pide aclarar mañana o tarde sin guardar hora ni avanzar', async () => {
+describe('coordinador — hora ambigua cuando ambas o ninguna interpretación aplican', () => {
+  it('«a las 6» en horario 06:00–19:00 pide aclarar mañana o tarde sin guardar hora', async () => {
     const { say } = setup();
     await untilTime(say);
-    const result = await say('a las 4');
+    const result = await say('a las 6');
 
-    expect(result.reply).toMatch(/Las 4 son de la mañana o de la tarde/);
+    expect(result.reply).toMatch(/Las 6 son de la mañana o de la tarde/);
     expect(result.nextField).toBe('requestedTime');
     expect(result.conversation.state).toBe('collecting-time');
     expect(result.conversation.data.requestedTime).toBeUndefined();
     expect(result.conversation.data.ambiguousTime).toEqual({
-      hour: 4,
+      hour: 6,
       minute: 0,
     });
     expect(result.conversation.data.startsAt).toBeUndefined();
-    // Los datos ya recopilados no cambian.
     expect(result.conversation.data.serviceId).toBe('cut-1');
     expect(result.conversation.data.requestedDate).toEqual(FRIDAY);
   });
 
-  it('«de la tarde» completa 16:00, valida y avanza al nombre', async () => {
+  it('usa «de la noche» en lugar de «de la tarde» para horas entre 7 y 11', async () => {
+    const { say } = setup(createBusiness('08:00', '22:00'));
+    await untilTime(say);
+    const result = await say('9:00');
+
+    expect(result.reply).toBe('¿Las 9 son de la mañana o de la noche?');
+    expect(result.conversation.data.ambiguousTime).toEqual({
+      hour: 9,
+      minute: 0,
+    });
+
+    const clarified = await say('de la noche');
+    expect(clarified.conversation.data.requestedTime).toBe('21:00');
+    expect(clarified.nextField).toBe('customerName');
+  });
+
+  it('«de la tarde» completa 18:00 para las 6, valida y avanza al nombre', async () => {
     const { say } = setup();
     await untilTime(say);
-    await say('a las 4');
+    await say('a las 6');
     const result = await say('de la tarde');
 
-    expect(result.conversation.data.requestedTime).toBe('16:00');
+    expect(result.conversation.data.requestedTime).toBe('18:00');
     expect(result.conversation.data.ambiguousTime).toBeUndefined();
     expect(result.conversation.data.startsAt?.toISOString()).toBe(
-      '2026-10-16T21:00:00.000Z',
+      '2026-10-16T23:00:00.000Z',
     );
     expect(result.conversation.data.endsAt?.toISOString()).toBe(
-      '2026-10-16T21:30:00.000Z',
+      '2026-10-16T23:30:00.000Z',
     );
     expect(result.conversation.data.occupiedEndsAt).toBeDefined();
     expect(result.nextField).toBe('customerName');
@@ -97,26 +121,27 @@ describe('coordinador — hora ambigua', () => {
   });
 
   it.each(['pm', 'la tarde', 'en la tarde', 'tarde'])(
-    'la aclaración «%s» resuelve la hora a 16:00',
+    'la aclaración «%s» resuelve las 6 a 18:00',
     async (clarification) => {
       const { say } = setup();
       await untilTime(say);
-      await say('a las 4');
+      await say('a las 6');
       const result = await say(clarification);
 
-      expect(result.conversation.data.requestedTime).toBe('16:00');
+      expect(result.conversation.data.requestedTime).toBe('18:00');
       expect(result.nextField).toBe('customerName');
     },
   );
 
   it.each(['de la mañana', 'am', 'la mañana'])(
-    'la aclaración «%s» da 04:00, que se rechaza por estar fuera de horario',
+    'cuando ninguna cabe (a las 7 en 08:00–18:00), pide aclarar y «%s» rechaza 07:00 por fuera de horario',
     async (clarification) => {
-      const { say } = setup();
+      const { say } = setup(createBusiness('08:00', '18:00'));
       await untilTime(say);
-      await say('a las 4');
-      const result = await say(clarification);
+      const asked = await say('a las 7');
+      expect(asked.reply).toBe('¿Las 7 son de la mañana o de la noche?');
 
+      const result = await say(clarification);
       expect(result.reply).toMatch(/horario de atención/i);
       expect(result.nextField).toBe('requestedTime');
       expect(result.conversation.state).toBe('collecting-time');
@@ -128,10 +153,10 @@ describe('coordinador — hora ambigua', () => {
     },
   );
 
-  it('tras rechazar la hora se puede dar otra y continuar', async () => {
-    const { say } = setup();
+  it('tras rechazar la hora aclarada se puede dar otra y continuar', async () => {
+    const { say } = setup(createBusiness('08:00', '18:00'));
     await untilTime(say);
-    await say('a las 4');
+    await say('a las 7');
     await say('am');
     const result = await say('3 pm');
 
@@ -142,13 +167,13 @@ describe('coordinador — hora ambigua', () => {
   it('una aclaración que no indica periodo vuelve a preguntar sin guardar hora', async () => {
     const { say } = setup();
     await untilTime(say);
-    await say('a las 4');
+    await say('a las 6');
     const result = await say('no sé');
 
     expect(result.reply).toMatch(/mañana o de la tarde/);
     expect(result.conversation.data.requestedTime).toBeUndefined();
     expect(result.conversation.data.ambiguousTime).toEqual({
-      hour: 4,
+      hour: 6,
       minute: 0,
     });
   });
@@ -156,7 +181,7 @@ describe('coordinador — hora ambigua', () => {
   it('una hora completa posterior reemplaza la ambigua', async () => {
     const { say } = setup();
     await untilTime(say);
-    await say('a las 4');
+    await say('a las 6');
     const result = await say('mejor a las 5 pm');
 
     expect(result.conversation.data.requestedTime).toBe('17:00');
@@ -166,16 +191,79 @@ describe('coordinador — hora ambigua', () => {
   it('una consulta de precio durante la aclaración la retoma sin perder datos', async () => {
     const { say } = setup();
     await untilTime(say);
-    await say('a las 4');
+    await say('a las 6');
     const result = await say('¿Cuánto cuesta el corte de cabello?');
 
     expect(result.reply).toContain('$25.000');
     expect(result.reply).toMatch(/mañana o de la tarde/);
     expect(result.conversation.data.ambiguousTime).toEqual({
-      hour: 4,
+      hour: 6,
       minute: 0,
     });
     expect(result.conversation.data.requestedTime).toBeUndefined();
+  });
+});
+
+describe('coordinador — resolución automática por horario (Opción A)', () => {
+  it('resuelve «9:00» a 09:00 sin repreguntar cuando el horario solo abre en la mañana y gasta una sola lectura de Calendar', async () => {
+    let calendarCalls = 0;
+    const calendar: ReservationCalendar = {
+      async listBusyAppointments() {
+        calendarCalls += 1;
+        return [];
+      },
+      async createReservationEvent() {
+        return 'event-1';
+      },
+      async deleteReservationEvent() {},
+    };
+    const { say } = setup(createBusiness('09:00', '12:00'), calendar);
+
+    await say('Quiero un corte de cabello para mañana a las 3pm');
+    expect(calendarCalls).toBe(0);
+
+    const resolved = await say('9:00');
+    expect(resolved.conversation.data.requestedTime).toBe('09:00');
+    expect(resolved.conversation.data.ambiguousTime).toBeUndefined();
+    expect(resolved.nextField).toBe('customerName');
+    expect(resolved.conversation.state).toBe('collecting-customer-data');
+    expect(calendarCalls).toBe(1);
+  });
+
+  it('resuelve «a las 4» a 16:00 automáticamente en horario 08:00–18:00', async () => {
+    const { say } = setup(createBusiness('08:00', '18:00'));
+    const result = await say('Quiero un corte de cabello mañana a las 4');
+
+    expect(result.conversation.data.requestedTime).toBe('16:00');
+    expect(result.conversation.data.ambiguousTime).toBeUndefined();
+    expect(result.nextField).toBe('customerName');
+  });
+
+  it('conserva la ambigüedad cuando falta la fecha y la resuelve en cuanto recibe la fecha', async () => {
+    const { say } = setup(createBusiness('09:00', '12:00'));
+    const withoutDate = await say('Quiero un corte de cabello a las 9');
+
+    expect(withoutDate.nextField).toBe('requestedDate');
+    expect(withoutDate.conversation.data.ambiguousTime).toEqual({
+      hour: 9,
+      minute: 0,
+    });
+    expect(withoutDate.conversation.data.requestedTime).toBeUndefined();
+
+    const withDate = await say('mañana');
+    expect(withDate.conversation.data.requestedTime).toBe('09:00');
+    expect(withDate.conversation.data.ambiguousTime).toBeUndefined();
+    expect(withDate.nextField).toBe('customerName');
+  });
+
+  it('resuelve también en consulta independiente de disponibilidad', async () => {
+    const { say } = setup(createBusiness('09:00', '12:00'));
+    const inquiry = await say(
+      '¿Tienes disponibilidad para un corte mañana a las 9?',
+    );
+
+    expect(inquiry.reply).toContain('9:00 a. m. está disponible');
+    expect(inquiry.conversation.data.requestedTime).toBe('09:00');
   });
 });
 
@@ -186,7 +274,7 @@ describe('coordinador — variantes de hora en una reserva', () => {
     ['16:00', '16:00', 'customerName'],
     ['a las 16:00', '16:00', 'customerName'],
   ])('«%s» se acepta como %s', async (message, time, nextField) => {
-    const { say } = setup();
+    const { say } = setup(createBusiness('08:00', '18:00'));
     await untilTime(say);
     const result = await say(message);
 
@@ -198,7 +286,7 @@ describe('coordinador — variantes de hora en una reserva', () => {
   it.each(['a las 4 de la mañana', 'a las 4 am'])(
     '«%s» se rechaza por fuera del horario, sin guardar la hora',
     async (message) => {
-      const { say } = setup();
+      const { say } = setup(createBusiness('08:00', '18:00'));
       await untilTime(say);
       const result = await say(message);
 
@@ -209,14 +297,14 @@ describe('coordinador — variantes de hora en una reserva', () => {
     },
   );
 
-  it('la fecha, el servicio y la hora ambigua en un solo mensaje', async () => {
+  it('la fecha, el servicio y la hora verdaderamente ambigua en un solo mensaje', async () => {
     const { say } = setup();
-    const result = await say('Quiero un corte de cabello mañana a las 4');
+    const result = await say('Quiero un corte de cabello mañana a las 6');
 
     expect(result.conversation.data).toMatchObject({
       serviceId: 'cut-1',
       requestedDate: FRIDAY,
-      ambiguousTime: { hour: 4, minute: 0 },
+      ambiguousTime: { hour: 6, minute: 0 },
     });
     expect(result.conversation.data.requestedTime).toBeUndefined();
     expect(result.reply).toMatch(/mañana o de la tarde/);
@@ -225,16 +313,16 @@ describe('coordinador — variantes de hora en una reserva', () => {
 });
 
 describe('coordinador — cambiar la hora con una hora ambigua', () => {
-  it('en awaiting-confirmation pide aclarar, conserva datos y limpia derivados', async () => {
+  it('en awaiting-confirmation pide aclarar si ambas horas aplican, conserva datos y limpia derivados', async () => {
     const { say } = setup();
     const full = await say(
       'Quiero un corte de cabello mañana a las 3 pm, me llamo Carlos',
     );
     expect(full.conversation.state).toBe('awaiting-confirmation');
 
-    const result = await say('quiero cambiar la hora a las 4');
+    const result = await say('quiero cambiar la hora a las 6');
 
-    expect(result.reply).toMatch(/Las 4 son de la mañana o de la tarde/);
+    expect(result.reply).toMatch(/Las 6 son de la mañana o de la tarde/);
     expect(result.conversation.state).toBe('collecting-time');
     expect(result.conversation.data.requestedTime).toBeUndefined();
     expect(result.conversation.data.startsAt).toBeUndefined();
@@ -247,10 +335,10 @@ describe('coordinador — cambiar la hora con una hora ambigua', () => {
     });
 
     const clarified = await say('de la tarde');
-    expect(clarified.conversation.data.requestedTime).toBe('16:00');
+    expect(clarified.conversation.data.requestedTime).toBe('18:00');
     expect(clarified.conversation.state).toBe('awaiting-confirmation');
     expect(clarified.conversation.data.startsAt?.toISOString()).toBe(
-      '2026-10-16T21:00:00.000Z',
+      '2026-10-16T23:00:00.000Z',
     );
     expect(clarified.conversation.data.customerName).toBe('Carlos');
   });

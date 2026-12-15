@@ -25,6 +25,7 @@ export interface SidebarProps {
   collapsed: boolean;
   businessName: string;
   runtimeState: RuntimeUiState;
+  barbersAttention: 'warning' | 'danger' | null;
   connectionsAttention: 'warning' | 'danger' | null;
   configAttention: boolean;
   onSelect(section: NavSection): void;
@@ -73,7 +74,7 @@ export function Sidebar(props: SidebarProps) {
       label: 'Barberos',
       hint: 'Equipo, calendarios individuales y horario propio',
       icon: <IconScissors size={20} aria-hidden="true" />,
-      dot: null,
+      dot: props.barbersAttention,
     },
     {
       id: 'connections',
