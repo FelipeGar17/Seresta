@@ -94,6 +94,12 @@ Local o Intermediario.
 - Las fronteras de propiedad por agente están definidas en `AGENTS.md` y se
   verifican automáticamente dentro de `npm test` mediante
   `tests/architecture/module-boundaries.test.ts`.
+- **Meta BSUID (18/12/2026):** la capa de identidad dual opcional
+  (teléfono/BSUID, `customer_identities` y respuesta a `@meta.bsuid.pinger`)
+  pertenece al agente de **Seresta Intermediario**
+  (`spikes/cloudflare-viability/`). El núcleo ya es agnóstico a `contactId`;
+  solo coordinará en Fase 6 la captura/validación opcional de `customerPhone`
+  cuando falte, manteniendo `contactId` intacto.
 
 ## 1. Mapa rápido
 

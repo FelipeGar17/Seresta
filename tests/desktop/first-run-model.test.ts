@@ -8,6 +8,7 @@ import {
 import type { BusinessFormDraft } from '../../src/desktop/renderer/config-model.js';
 import {
   FIRST_RUN_STEPS,
+  QUICK_SERVICE_PRESETS,
   createFirstRunDraft,
   firstFailingStep,
   firstRunStepChecks,
@@ -46,6 +47,12 @@ describe('asistente de primera ejecución · pasos', () => {
     expect(ids).toEqual(['business', 'services', 'hours', 'team', 'calendar', 'review']);
     expect(new Set(ids).size).toBe(ids.length);
     expect(FIRST_RUN_STEPS.at(-1)?.id).toBe('review');
+    for (const step of FIRST_RUN_STEPS) {
+      expect(step.mascot).toBeTruthy();
+      expect(step.serestaTipTitle.length).toBeGreaterThan(3);
+      expect(step.serestaTip.length).toBeGreaterThan(10);
+    }
+    expect(QUICK_SERVICE_PRESETS.length).toBeGreaterThanOrEqual(3);
   });
 
   it('valida nombre, WhatsApp con código de país y zona horaria', () => {

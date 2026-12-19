@@ -30,6 +30,25 @@ interface GoogleEventList {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const getGoogleOAuthErrorCode = async (
+  response: Response,
+): Promise<string | undefined> => {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return undefined;
+  }
+  if (
+    !isRecord(payload) ||
+    typeof payload.error !== 'string' ||
+    !/^[a-z][a-z0-9_-]{0,63}$/iu.test(payload.error)
+  ) {
+    return undefined;
+  }
+  return payload.error;
+};
+
 const parseGoogleEvent = (value: unknown): GoogleEvent => {
   if (!isRecord(value)) {
     throw new Error('Google Calendar returned an invalid event');
@@ -158,7 +177,11 @@ export const createWorkerCalendarConnector = (
       body,
     });
     if (!response.ok) {
-      throw new Error(`Google OAuth token refresh failed with HTTP ${response.status}`);
+      const errorCode = await getGoogleOAuthErrorCode(response);
+      throw new Error(
+        `Google OAuth token refresh failed with HTTP ${response.status}` +
+          (errorCode ? ` (${errorCode})` : ''),
+      );
     }
 
     const payload: unknown = await response.json();

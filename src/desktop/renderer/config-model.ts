@@ -41,6 +41,18 @@ export const COMMON_TIMEZONES = [
   'Europe/Madrid',
 ] as const;
 
+export const TIMEZONE_LABELS: Readonly<Record<(typeof COMMON_TIMEZONES)[number], string>> = {
+  'America/Bogota': 'Colombia (Bogotá)',
+  'America/Mexico_City': 'México (Ciudad de México)',
+  'America/Lima': 'Perú (Lima)',
+  'America/Santiago': 'Chile (Santiago)',
+  'America/Argentina/Buenos_Aires': 'Argentina (Buenos Aires)',
+  'America/Caracas': 'Venezuela (Caracas)',
+  'America/Panama': 'Panamá',
+  'America/Guayaquil': 'Ecuador (Guayaquil / Quito)',
+  'Europe/Madrid': 'España (Madrid)',
+};
+
 export interface HoursIntervalDraft {
   uid: string;
   opensAt: string;

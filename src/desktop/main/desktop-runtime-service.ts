@@ -661,6 +661,7 @@ export class DesktopRuntimeService {
     const calendarProblem = isCalendarAuthProblem(message);
     const invalidGrant = /invalid_grant/i.test(message);
     if (invalidGrant) void this.cleanupInvalidGrantTokens();
+    const calendarAlreadyOk = this.status.components.calendar.state === 'ok' && !calendarProblem;
     this.update({
       state: 'error',
       detail: calendarProblem
@@ -668,30 +669,42 @@ export class DesktopRuntimeService {
         : (message || 'No se pudo iniciar Seresta Local. Revisa los detalles y vuelve a intentar.'),
       whatsappQrDataUrl: undefined,
       components: {
-        whatsapp: {
-          state: 'idle',
-          label: 'Sin iniciar',
-          detail: calendarProblem ? 'No se inició porque faltó validar Calendar.' : 'No se pudo completar el inicio.',
-          action: 'retry',
-          actionLabel: 'Reintentar',
-        },
-        calendar: calendarProblem
+        whatsapp: calendarAlreadyOk
           ? {
-              state: 'action-required',
-              label: invalidGrant ? 'Reconexión requerida' : 'Requiere autorización',
-              detail: invalidGrant
-                ? 'La autorización de Google ya no es válida (invalid_grant). Se limpiaron los tokens locales. Vuelve a conectar Google Calendar.'
-                : 'Falta autorizar Google Calendar o la autorización no es válida. Puedes conectar desde la app.',
-              action: 'reauthorize-calendar',
-              actionLabel: invalidGrant ? 'Reconectar Google' : 'Conectar Google Calendar',
+              state: 'error',
+              label: 'Error al conectar',
+              detail: message || 'Falló la inicialización de WhatsApp Web. Cierra ventanas previas y reintenta.',
+              action: 'retry',
+              actionLabel: 'Reintentar',
             }
           : {
-              state: 'error',
-              label: 'Error al verificar',
-              detail: 'No se pudo validar la configuración o el acceso a Calendar.',
+              state: 'idle',
+              label: 'Sin iniciar',
+              detail: calendarProblem
+                ? 'No se inició porque faltó validar Calendar.'
+                : 'No se pudo completar el inicio.',
               action: 'retry',
               actionLabel: 'Reintentar',
             },
+        calendar: calendarAlreadyOk
+          ? this.status.components.calendar
+          : calendarProblem
+            ? {
+                state: 'action-required',
+                label: invalidGrant ? 'Reconexión requerida' : 'Requiere autorización',
+                detail: invalidGrant
+                  ? 'La autorización de Google ya no es válida (invalid_grant). Se limpiaron los tokens locales. Vuelve a conectar Google Calendar.'
+                  : 'Falta autorizar Google Calendar o la autorización no es válida. Puedes conectar desde la app.',
+                action: 'reauthorize-calendar',
+                actionLabel: invalidGrant ? 'Reconectar Google' : 'Conectar Google Calendar',
+              }
+            : {
+                state: 'error',
+                label: 'Error al verificar',
+                detail: 'No se pudo validar la configuración o el acceso a Calendar.',
+                action: 'retry',
+                actionLabel: 'Reintentar',
+              },
         inbox: { state: 'idle', label: 'En espera', detail: 'Se activará cuando el inicio sea exitoso.' },
       },
     });

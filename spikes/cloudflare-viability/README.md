@@ -47,21 +47,19 @@ Webhook unit tests run from the repository root:
 npx vitest run tests/cloudflare-spike
 ```
 
-## Isolated webhook staging
+## Controlled webhook staging
 
 `wrangler.webhook-staging.jsonc` defines a separate Worker name and D1 database.
 Its entry point is only the webhook callback; it does not expose the synthetic
 expiration/outbox routes or the Google OAuth probe. Its separate migration
 directory contains the webhook deduplication table, last-business memory,
-business directory, and short-lived business-selection tables. The directory
-and selection migration has been applied only to local D1; the remote staging
-D1 still has only `webhook_messages`. The owner-created staging D1 and Worker
-have been deployed; the deployment does not include business routing, booking,
-outbound messaging, or status reconciliation.
+business directory, and short-lived business-selection tables. The owner-created
+staging D1 and original webhook-only Worker were deployed before the live
+booking integration.
 
-### Controlled live booking integration (prepared, not deployed)
+### Controlled live booking integration
 
-The staging Worker now has a separate, controlled integration path that
+The staging Worker now runs a controlled integration path that
 connects the shared conversation coordinator to staging D1, Google Calendar
 REST, and WhatsApp Cloud API. It processes only text messages whose
 `phone_number_id` and sender match the configured test allowlist. It validates
@@ -70,23 +68,44 @@ before acknowledging, then schedules processing with `ctx.waitUntil()`. This
 is a one-sender pilot, not a durable multi-user consumer: `waitUntil()` does
 not replace a queue/outbox with leases and recovery.
 
-The integration code has not been deployed and no real Meta or Google API calls
-have been made. The remote staging D1 migrations `0002`,
+The remote staging D1 migrations `0002`,
 `0003_business_directory_and_selection.sql`, and
-`0004_live_booking_engine.sql` were applied on 14 Dec 2026; Wrangler confirmed
-there are no remaining migrations to apply. This changes only the database
-schema and does not deploy the Worker or invoke external APIs. Before applying
-any future migration, inspect the remote state from this directory:
+`0004_live_booking_engine.sql` were applied on 14 Dec 2026. On 15 Dec 2026,
+after confirming all nine required secret names and a successful dry-run, the
+Worker was deployed with Graph API `v25.0`. Deployment version:
+`42473cbf-fb94-4712-aa5d-de8a8d9816eb`. The existing URL remains
+`https://seresta-webhook-staging.iqdevtech.workers.dev`; a GET to `/webhook`
+without a verification token returned the expected 403.
+
+Manual WhatsApp check (15 Dec 2026): the allowlisted sender received an initial
+reply in about 3.9 seconds (one measurement, not a benchmark). The first test
+config lacked an active barber. After adding one, OAuth initially returned
+HTTP 401 and the general business calendar returned HTTP 404. The owner
+refreshed Google credentials and approved switching both calendar IDs to
+Cristian's direct calendar, which is already used by Seresta Local. The OAuth
+account owns the barber calendars. A safe diagnostic release is active at 100%
+as version `748feef2-d2c1-4ed0-9578-990ad48d22cc`; it logs only Google's
+bounded OAuth `error` code, never the description or credentials.
+
+Replaying the accumulated `10:30 am` messages and the queue-triggering `hola`
+produced duplicate name prompts and welcome menus. The user then started a
+clean booking flow and confirmed that the appointment appeared in Google
+Calendar. A D1 aggregate query verified one `confirmed` reservation. This
+completes the first real WhatsApp-to-Calendar booking path. The user also
+manually validated cancellation and confirmed that it worked. Keep the
+deployment restricted to the test sender.
+
+Wrangler warned that deploying would replace the Dashboard compatibility date
+(`2025-01-01`) with the checked-in date (`2026-12-13`) and add the configured D1
+migration metadata. This was expected and the deployment succeeded. Before
+applying any future migration, inspect the remote state from this directory:
 
 ```powershell
 npx wrangler d1 migrations list seresta-webhook-staging --remote --config .\wrangler.webhook-staging.jsonc
 ```
 
-Review the output before applying migrations. Do not edit the existing Meta
-callback URL or deploy until the remote migration state and all required
-Cloudflare secrets have been checked. Configure these secrets in the
-Cloudflare dashboard; never put their values in chat, the repository, or
-command history:
+The following secret names are configured in Cloudflare; never put their
+values in chat, the repository, or command history:
 
 ```text
 TEST_SENDER_ID
@@ -101,17 +120,17 @@ META_APP_SECRET
 ```
 
 `SERESTA_TEST_BUSINESS_CONFIG` must be a dedicated test-business JSON accepted
-by `parseBusinessConfig`; do not copy private production configuration. Confirm
-that Graph API `v27.0` is enabled for the Meta app before sending a real
-message. After remote migrations, secrets, and dry-run are verified, deploy
-only this staging configuration:
+by `parseBusinessConfig`; do not copy private production configuration. The
+configured Graph API version is `v25.0`, matching the version shown in the
+Meta app's send-message example and available until 29 July 2028. For a
+deliberate redeployment, use only this staging configuration:
 
 ```powershell
 npx wrangler deploy --config .\wrangler.webhook-staging.jsonc
 ```
 
-Keep the existing webhook callback URL and verify it after deployment. Test
-one message at a time from the allowlisted sender, then verify the reply and
+The next step is a single, sequential message from the confirmed allowlisted
+test sender. Verify its reply before sending a booking request; check the
 calendar event before testing cancellation. Stop if Meta returns an error or
 Calendar fails; do not broaden the allowlist or test with other contacts.
 Incoming message bodies, replies, and booking data are persisted by the
@@ -139,13 +158,11 @@ npm run webhook:staging:dev
 npm run webhook:staging:dry-run
 ```
 
-The dedicated D1 was created by the account owner and its ID is configured
-here. Before deploying, prepare `.env.staging` locally with
-`META_WEBHOOK_VERIFY_TOKEN` and `META_APP_SECRET`; this file is git-ignored.
-Never put real values in the repository, command history, or chat. After
-explicit approval, apply the remote migration and deploy with
-`--secrets-file .env.staging`. Configure Meta only after deployment returns the
-HTTPS callback URL.
+The dedicated D1 and Worker are already deployed. The commands above operate
+on the local Wrangler database/runtime or perform a dry-run; they do not
+configure the remote Worker. Remote secrets are managed in Cloudflare and must
+not be copied into `.env.staging`, the repository, command history, or chat.
+The existing Meta callback URL was retained during the approved deployment.
 
 ## Google API client compatibility probe
 
@@ -390,9 +407,8 @@ ID.
 
 ## Safety and limitations
 
-- The already-deployed staging Worker remains the old webhook-only version
-  until the controlled live booking integration is deliberately migrated and
-  deployed. Status notifications are counted, not persisted or reconciled.
+- The deployed staging Worker does not persist or reconcile WhatsApp status
+  notifications.
   - The webhook Worker has a daily local/remote Cron configuration for retention,
     but remote deployment and scheduling have not been tested. The 5 MiB request
     cap is a spike safeguard and should be checked against observed Meta test

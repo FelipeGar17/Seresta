@@ -1,19 +1,30 @@
 import {
   IconAlertTriangle,
-  IconCalendar,
+  IconBrandWhatsapp,
+  IconCalendarCheck,
   IconCalendarPlus,
   IconCheck,
+  IconChevronLeft,
   IconChevronRight,
+  IconCircleCheck,
+  IconClock,
+  IconCut,
+  IconPlayerPlay,
+  IconPlugConnected,
   IconPlus,
   IconRefresh,
+  IconSparkles,
   IconTrash,
+  IconUserCheck,
   IconUserPlus,
+  IconUsers,
 } from '@tabler/icons-preact';
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { GoogleCalendarListItemDto } from '../api.js';
 import {
   COMMON_TIMEZONES,
+  TIMEZONE_LABELS,
   createEmptyBarberDraft,
   createEmptyServiceDraft,
 } from '../config-model.js';
@@ -25,6 +36,7 @@ import type {
 } from '../config-model.js';
 import {
   FIRST_RUN_STEPS,
+  QUICK_SERVICE_PRESETS,
   createFirstRunDraft,
   firstFailingStep,
   firstRunStepChecks,
@@ -32,16 +44,17 @@ import {
   normalizeWhatsappDigits,
   summarizeWeeklyHours,
 } from '../first-run.js';
-import type { FirstRunStepId } from '../first-run.js';
+import type { FirstRunStepId, ServicePreset } from '../first-run.js';
 import { notify } from '../notify.js';
-import { mascotAssetPath } from '../status-copy.js';
+import { GoogleCalendarAuthGuide, WhatsAppQrStepsGuide } from './ConnectionGuides.js';
 import { HoursEditor } from './HoursEditor.js';
+import { SerestaDialogueCard } from './SerestaDialogueCard.js';
 
 export interface FirstRunWizardProps {
   config: JsonObject | undefined;
   onSaveConfig(next: JsonObject): Promise<void>;
   onReloadConfig(): Promise<void>;
-  onFinish(options: { startRuntime: boolean }): void;
+  onFinish(options: { startRuntime: boolean; businessName: string }): void;
   onDismiss(): void;
 }
 
@@ -63,6 +76,26 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
   const stepIndex = FIRST_RUN_STEPS.findIndex((step) => step.id === stage);
   const currentStep = stepIndex >= 0 ? FIRST_RUN_STEPS[stepIndex] : undefined;
 
+  const timezoneOptions = useMemo(() => {
+    const base: Array<{ value: string; label: string }> = COMMON_TIMEZONES.map((tz) => ({
+      value: tz,
+      label: `${TIMEZONE_LABELS[tz]} — ${tz}`,
+    }));
+    const currentTz = draft.timeZone.trim();
+    if (currentTz && !base.some((opt) => opt.value === currentTz)) {
+      base.unshift({
+        value: currentTz,
+        label: `Detectada en este computador (${currentTz})`,
+      });
+    }
+    return base;
+  }, [draft.timeZone]);
+
+  const namedBarbers = useMemo(
+    () => draft.barbers.map((b) => b.name.trim()).filter(Boolean),
+    [draft.barbers],
+  );
+
   function patchDraft(patch: Partial<BusinessFormDraft>): void {
     setDraft((prev) => ({ ...prev, ...patch }));
   }
@@ -76,12 +109,14 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     });
   }
 
-  const refreshGoogleStatus = useCallback(async (): Promise<void> => {
+  const refreshGoogleStatus = useCallback(async (): Promise<boolean> => {
     try {
       const status = await api.getGoogleAuthStatus();
       setGoogleState(status.connected ? 'connected' : 'disconnected');
+      return status.connected;
     } catch {
       setGoogleState('disconnected');
+      return false;
     }
   }, []);
 
@@ -89,26 +124,46 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     void refreshGoogleStatus();
   }, [refreshGoogleStatus]);
 
-  async function loadCalendars(): Promise<void> {
+  const loadCalendars = useCallback(async (): Promise<void> => {
     setBusy('calendars');
     setCalendarError(null);
-    setCalendarList(null);
     try {
       const items = await api.listGoogleCalendars();
       setCalendarList(items);
+      setDraft((prev) => {
+        if (prev.calendarId.trim() && items.some((c) => c.id === prev.calendarId.trim())) {
+          return prev;
+        }
+        const preferred = items.find((c) => !c.primary) ?? items.find((c) => c.primary) ?? items[0];
+        return preferred ? { ...prev, calendarId: preferred.id } : prev;
+      });
     } catch (error) {
       setCalendarError(errorMessage(error));
     } finally {
       setBusy(null);
     }
-  }
+  }, []);
 
-  // Al entrar al paso de calendario con Google conectado, mostrar la lista una sola vez.
+  // Al entrar al paso de calendario con Google conectado, cargar la lista automáticamente.
   useEffect(() => {
     if (stage !== 'calendar' || googleState !== 'connected') return;
     if (calendarList !== null || calendarError !== null || busy !== null) return;
     void loadCalendars();
-  }, [stage, googleState, calendarList, calendarError, busy]);
+  }, [stage, googleState, calendarList, calendarError, busy, loadCalendars]);
+
+  // Si el usuario vuelve del navegador tras autorizar Google, detectar conexión sola.
+  useEffect(() => {
+    const onFocus = (): void => {
+      if (busy !== null) return;
+      void refreshGoogleStatus().then((connected) => {
+        if (connected && stage === 'calendar' && calendarList === null) {
+          void loadCalendars();
+        }
+      });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [busy, calendarList, loadCalendars, refreshGoogleStatus, stage]);
 
   function goTo(next: WizardStage): void {
     if (busy !== null) return;
@@ -133,6 +188,10 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     }
     if (!checks[stage].ok) {
       markAttempted(stage);
+      notify.warning(
+        'Falta un dato en este paso',
+        checks[stage].issues[0]?.message ?? 'Revisa el aviso amarillo abajo para continuar.',
+      );
       return;
     }
     const next = FIRST_RUN_STEPS[stepIndex + 1];
@@ -141,6 +200,42 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
 
   function addService(): void {
     patchDraft({ services: [...draft.services, createEmptyServiceDraft()] });
+  }
+
+  function applyServicePreset(preset: ServicePreset): void {
+    const alreadyExists = draft.services.some(
+      (srv) => srv.name.trim().toLowerCase() === preset.name.toLowerCase(),
+    );
+    if (alreadyExists) {
+      notify.info('Ya está en tu lista', `«${preset.name}» ya fue agregado. Puedes ajustar su precio o minutos.`);
+      return;
+    }
+    const emptySlotIndex = draft.services.findIndex((srv) => !srv.name.trim());
+    if (emptySlotIndex >= 0) {
+      const next = draft.services.map((srv, idx) =>
+        idx === emptySlotIndex
+          ? {
+              ...srv,
+              name: preset.name,
+              durationMinutes: preset.durationMinutes,
+              price: preset.price,
+            }
+          : srv,
+      );
+      patchDraft({ services: next });
+    } else {
+      patchDraft({
+        services: [
+          ...draft.services,
+          {
+            ...createEmptyServiceDraft(),
+            name: preset.name,
+            durationMinutes: preset.durationMinutes,
+            price: preset.price,
+          },
+        ],
+      });
+    }
   }
 
   function updateService(uid: string, patch: Partial<ServiceDraft>): void {
@@ -176,15 +271,21 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     if (busy !== null) return;
     setBusy('google');
     try {
+      notify.info(
+        'Abriendo tu navegador…',
+        'Elige tu cuenta Gmail y acepta los permisos de Google Calendar.',
+      );
       await api.connectGoogle();
       setGoogleState('connected');
       notify.success(
-        'Google Calendar conectado',
-        'Ya puedo ver tus calendarios para agendar las citas.',
+        '¡Cuenta de Google conectada!',
+        'Excelente. Ahora elige o crea con un clic la agenda de tu barbería.',
       );
+      setCalendarList(null);
+      setCalendarError(null);
     } catch (error) {
-      setGoogleState('disconnected');
-      notify.error('No se pudo conectar Google Calendar', errorMessage(error));
+      await refreshGoogleStatus();
+      notify.error('No se completó la conexión con Google', errorMessage(error));
     } finally {
       setBusy(null);
     }
@@ -192,7 +293,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
 
   async function handleCreateCalendar(): Promise<void> {
     if (busy !== null) return;
-    const summary = newCalendarName.trim() || `${draft.name.trim() || 'Mi negocio'} - Citas`;
+    const summary = newCalendarName.trim() || `${draft.name.trim() || 'Mi barbería'} - Citas`;
     setBusy('create-calendar');
     try {
       const created = await api.createGoogleCalendar({
@@ -201,9 +302,11 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
       });
       patchDraft({ calendarId: created.id });
       setNewCalendarName('');
+      const refreshed = await api.listGoogleCalendars().catch(() => null);
+      if (refreshed) setCalendarList(refreshed);
       notify.success(
-        'Calendario creado',
-        `Se creó «${summary}» y quedó seleccionado para tu negocio.`,
+        'Agenda creada y seleccionada',
+        `Se creó «${summary}» en tu Google Calendar. Ya puedes continuar.`,
       );
     } catch (error) {
       notify.error('No se pudo crear el calendario', errorMessage(error));
@@ -219,8 +322,18 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
       markAttempted(failing);
       setStage(failing);
       notify.warning(
-        'Falta completar un paso',
-        'Revisa los datos marcados en rojo antes de guardar.',
+        'Revisa este paso antes de terminar',
+        firstRunStepChecks(draft)[failing].issues[0]?.message ??
+          'Completa los datos pendientes antes de guardar.',
+      );
+      return;
+    }
+
+    if (startRuntime && googleState !== 'connected') {
+      setStage('calendar');
+      notify.warning(
+        'Primero conecta tu cuenta de Google',
+        'Para encender Seresta necesito permiso de Google Calendar, o elige «Guardar e ir al panel».',
       );
       return;
     }
@@ -239,24 +352,40 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     }
 
     let pending: string | undefined;
-    if (draft.barbers.some((barber) => barber.name.trim())) {
+    if (namedBarbers.length > 0 && googleState === 'connected') {
       try {
         const ensured = await api.ensureBarberCalendars();
         await props.onReloadConfig();
         if (!ensured.ok) {
           pending =
-            ensured.error ?? 'No se pudieron crear todos los calendarios de los barberos.';
+            ensured.error ?? 'No se pudieron crear todos los calendarios individuales de los barberos.';
         }
       } catch (error) {
-        pending = `La configuración se guardó, pero faltan los calendarios de tus barberos: ${errorMessage(error)}`;
+        pending = `Tu barbería se guardó, pero quedaron pendientes las agendas individuales: ${errorMessage(error)}`;
       }
+    } else if (namedBarbers.length > 0 && googleState !== 'connected') {
+      pending =
+        'Recuerda conectar Google Calendar y pulsar «Crear calendarios faltantes» en la sección Barberos.';
     }
 
     setBusy(null);
-    props.onFinish({ startRuntime });
     if (pending) {
-      notify.warning('Configuración guardada con un pendiente', pending);
+      notify.warning('Configuración guardada con un recordatorio', pending);
     }
+    props.onFinish({
+      startRuntime,
+      businessName: draft.name.trim() || 'tu barbería',
+    });
+  }
+
+  function selectedCalendarLabel(): string {
+    const id = draft.calendarId.trim();
+    if (!id) return 'Sin calendario seleccionado';
+    const found = calendarList?.find((c) => c.id === id);
+    if (found) {
+      return `${found.summary}${found.primary ? ' (principal de tu Gmail)' : ''}`;
+    }
+    return id;
   }
 
   function renderIssues() {
@@ -265,7 +394,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
       <div class="inline-callout" role="alert">
         <div class="inline-callout-head">
           <IconAlertTriangle size={18} aria-hidden="true" />
-          <strong>Revisa estos datos</strong>
+          <strong>Falta ajustar esto para avanzar</strong>
         </div>
         <ul class="first-run-issues">
           {checks[stage].issues.map((issue, index) => (
@@ -280,64 +409,121 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     switch (stage) {
       case 'business':
         return (
-          <div class="form-grid-2">
-            <label class="field">
-              <span class="field-label">Nombre del negocio *</span>
-              <input
-                type="text"
-                class="input"
-                placeholder="Ej: Barbería El Corte"
-                value={draft.name}
-                onInput={(e) => patchDraft({ name: e.currentTarget.value })}
-              />
-              <span class="field-hint">Así saludará Seresta a tus clientes por WhatsApp.</span>
-            </label>
+          <div class="editor-stack">
+            <div class="surface-card">
+              <div class="surface-card-body form-grid-2">
+                <label class="field">
+                  <span class="field-label">Nombre de tu barbería o peluquería *</span>
+                  <input
+                    type="text"
+                    class="input"
+                    placeholder="Ej: Barbería El Corte"
+                    value={draft.name}
+                    onInput={(e) => patchDraft({ name: e.currentTarget.value })}
+                  />
+                  <span class="field-hint">
+                    Con este nombre saludaré a tus clientes cuando escriban por WhatsApp.
+                  </span>
+                </label>
 
-            <label class="field">
-              <span class="field-label">WhatsApp del negocio *</span>
-              <input
-                type="tel"
-                class="input"
-                placeholder="Ej: 573001112233"
-                value={draft.whatsappNumber}
-                onInput={(e) => patchDraft({ whatsappNumber: e.currentTarget.value })}
-                onBlur={() =>
-                  patchDraft({ whatsappNumber: normalizeWhatsappDigits(draft.whatsappNumber) })
-                }
-              />
-              <span class="field-hint">Con código de país. Se guarda solo con dígitos.</span>
-            </label>
+                <label class="field">
+                  <span class="field-label">Número de WhatsApp del negocio *</span>
+                  <input
+                    type="tel"
+                    class="input"
+                    placeholder="Ej: +57 300 111 2233"
+                    value={draft.whatsappNumber}
+                    onInput={(e) => patchDraft({ whatsappNumber: e.currentTarget.value })}
+                    onBlur={() =>
+                      patchDraft({ whatsappNumber: normalizeWhatsappDigits(draft.whatsappNumber) })
+                    }
+                  />
+                  <span class="field-hint">
+                    Incluye el código de tu país (ej. <strong>57</strong> en Colombia, <strong>52</strong> en México).
+                  </span>
+                </label>
 
-            <label class="field field-full">
-              <span class="field-label">Zona horaria *</span>
-              <input
-                type="text"
-                class="input"
-                list="first-run-timezones"
-                placeholder="Ej: America/Bogota"
-                value={draft.timeZone}
-                onInput={(e) => patchDraft({ timeZone: e.currentTarget.value })}
-              />
-              <datalist id="first-run-timezones">
-                {COMMON_TIMEZONES.map((timeZone) => (
-                  <option key={timeZone} value={timeZone} />
-                ))}
-              </datalist>
-              <span class="field-hint">
-                Define cómo se calculan «hoy», «mañana» y el cierre de cada jornada.
-              </span>
-            </label>
+                <label class="field field-full">
+                  <span class="field-label">País / Zona horaria *</span>
+                  <select
+                    class="input"
+                    value={draft.timeZone}
+                    onChange={(e) => patchDraft({ timeZone: e.currentTarget.value })}
+                  >
+                    {timezoneOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span class="field-hint">
+                    La detecté automáticamente de tu computador para calcular bien «hoy» y «mañana».
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <details class="advanced-details">
+              <summary>¿Tu ciudad no aparece en la lista? Escribir zona horaria manualmente</summary>
+              <div class="advanced-details-body">
+                <label class="field">
+                  <span class="field-label">Zona horaria IANA</span>
+                  <input
+                    type="text"
+                    class="input"
+                    placeholder="Ej: America/Bogota"
+                    value={draft.timeZone}
+                    onInput={(e) => patchDraft({ timeZone: e.currentTarget.value })}
+                  />
+                </label>
+              </div>
+            </details>
           </div>
         );
 
       case 'services':
         return (
           <div class="editor-stack">
+            <div class="surface-card">
+              <div class="surface-card-body editor-stack">
+                <div>
+                  <span class="field-label">Agregar servicios típicos con un clic</span>
+                  <p class="field-hint">
+                    Toca cualquiera para sumarlo a tu catálogo y luego ajusta su precio o duración si quieres:
+                  </p>
+                </div>
+                <div class="chip-selector">
+                  {QUICK_SERVICE_PRESETS.map((preset) => {
+                    const added = draft.services.some(
+                      (s) => s.name.trim().toLowerCase() === preset.name.toLowerCase(),
+                    );
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        class={`chip-option ${added ? 'is-selected' : ''}`}
+                        onClick={() => applyServicePreset(preset)}
+                      >
+                        {added ? (
+                          <IconCheck size={14} aria-hidden="true" />
+                        ) : (
+                          <IconPlus size={14} aria-hidden="true" />
+                        )}
+                        <span>
+                          {preset.name} ({preset.durationMinutes} min)
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             {draft.services.map((service, index) => (
               <div class="service-editor-card" key={service.uid}>
                 <div class="first-run-service-grid">
                   <label class="field">
-                    <span class="field-label">Servicio {index + 1} *</span>
+                    <span class="field-label">Nombre del servicio #{index + 1} *</span>
                     <input
                       type="text"
                       class="input"
@@ -348,7 +534,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   </label>
 
                   <label class="field">
-                    <span class="field-label">Duración (min) *</span>
+                    <span class="field-label">Duración (minutos) *</span>
                     <input
                       type="number"
                       min={5}
@@ -364,11 +550,11 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   </label>
 
                   <label class="field">
-                    <span class="field-label">Precio</span>
+                    <span class="field-label">Precio (opcional)</span>
                     <input
                       type="number"
                       min={0}
-                      step={100}
+                      step={500}
                       class="input"
                       value={service.price}
                       onInput={(e) =>
@@ -393,7 +579,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
             <div>
               <button type="button" class="btn btn-sm" onClick={addService}>
                 <IconPlus size={15} aria-hidden="true" />
-                Agregar otro servicio
+                Agregar otro servicio personalizado
               </button>
             </div>
           </div>
@@ -414,22 +600,43 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
       case 'team':
         return (
           <div class="editor-stack">
-            <div class="inline-callout">
-              <div class="inline-callout-head">
-                <IconUserPlus size={18} aria-hidden="true" />
-                <strong>¿Trabajas solo?</strong>
+            <div class="wizard-choice-banner">
+              <div class="wizard-choice-info">
+                {draft.barbers.length === 0 ? (
+                  <>
+                    <IconUserCheck size={22} aria-hidden="true" />
+                    <div>
+                      <strong>Modo actual: Atiendo solo yo (1 agenda general)</strong>
+                      <p class="field-hint">
+                        Si trabajas solo, no hace falta agregar a nadie: pulsa «Continuar». Si hay más
+                        barberos, agrégalos con el botón de la derecha.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <IconUsers size={22} aria-hidden="true" />
+                    <div>
+                      <strong>Equipo de {draft.barbers.length} barbero(s) registrado(s)</strong>
+                      <p class="field-hint">
+                        Cada barbero tendrá su propio calendario en Google para poder atender clientes a la
+                        misma hora sin cruzarse.
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
-              <p class="field-hint">
-                Puedes dejar esta lista vacía y usar el calendario del negocio. Si agregas
-                barberos, Seresta creará un calendario para cada uno al guardar.
-              </p>
+              <button type="button" class="btn btn-primary btn-sm" onClick={addBarber}>
+                <IconUserPlus size={16} aria-hidden="true" />
+                Agregar barbero
+              </button>
             </div>
 
             {draft.barbers.map((barber, index) => (
               <div class="service-editor-card" key={barber.uid}>
                 <div class="first-run-team-grid">
                   <label class="field">
-                    <span class="field-label">Nombre del barbero {index + 1} *</span>
+                    <span class="field-label">Nombre visible del barbero #{index + 1} *</span>
                     <input
                       type="text"
                       class="input"
@@ -440,7 +647,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   </label>
 
                   <label class="field">
-                    <span class="field-label">Correo de Google (opcional)</span>
+                    <span class="field-label">Su correo Gmail para ver citas en su celular (opcional)</span>
                     <input
                       type="email"
                       class="input"
@@ -462,159 +669,180 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                 </div>
               </div>
             ))}
-
-            <div>
-              <button type="button" class="btn btn-sm" onClick={addBarber}>
-                <IconUserPlus size={15} aria-hidden="true" />
-                Agregar barbero
-              </button>
-            </div>
           </div>
         );
 
       case 'calendar':
         return (
           <div class="editor-stack">
-            <div class="first-run-google-state">
-              <span class={`status-pill ${googleState === 'connected' ? 'tone-success' : 'tone-warning'}`}>
-                {googleState === 'checking'
-                  ? 'Comprobando Google…'
-                  : googleState === 'connected'
-                    ? 'Google Calendar conectado'
-                    : 'Google Calendar sin conectar'}
-              </span>
-              {googleState !== 'connected' && (
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  disabled={busy !== null}
-                  onClick={() => void handleConnectGoogle()}
-                >
-                  {busy === 'google' ? 'Esperando autorización…' : 'Conectar mi cuenta de Google'}
-                </button>
-              )}
-              {googleState === 'connected' && (
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  disabled={busy !== null}
-                  onClick={() => void refreshGoogleStatus()}
-                >
-                  <IconRefresh size={15} aria-hidden="true" />
-                  Actualizar estado
-                </button>
-              )}
-            </div>
-
-            {googleState === 'connected' && (
+            {googleState !== 'connected' ? (
               <div class="surface-card">
                 <div class="surface-card-header">
-                  <div>
-                    <h3 class="surface-card-title">Elegir un calendario de mi cuenta</h3>
-                    <p class="surface-card-meta">
-                      Se usará para las citas del negocio. Puedes cambiarlo después.
-                    </p>
+                  <div class="btn-row">
+                    <IconPlugConnected size={20} aria-hidden="true" />
+                    <h3 class="surface-card-title">Paso A · Conecta tu correo Gmail con Seresta</h3>
+                  </div>
+                  <span class="status-pill tone-warning">
+                    {googleState === 'checking' ? 'Comprobando…' : 'Falta conectar'}
+                  </span>
+                </div>
+                <div class="surface-card-body editor-stack">
+                  <GoogleCalendarAuthGuide />
+                  <div class="btn-row">
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-lg"
+                      disabled={busy !== null}
+                      onClick={() => void handleConnectGoogle()}
+                    >
+                      <IconPlugConnected size={18} aria-hidden="true" />
+                      {busy === 'google'
+                        ? 'Completa el permiso en tu navegador…'
+                        : 'Conectar mi cuenta de Google'}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost"
+                      disabled={busy !== null}
+                      onClick={() => void refreshGoogleStatus()}
+                    >
+                      <IconRefresh size={16} aria-hidden="true" />
+                      Ya autoricé, comprobar de nuevo
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div class="first-run-selected">
+                  <IconCircleCheck size={19} aria-hidden="true" />
+                  <div class="first-run-selected-copy">
+                    <strong>¡Cuenta de Google conectada!</strong>
+                    <span>
+                      {namedBarbers.length > 0
+                        ? `Al guardar al final, también crearé automáticamente una agenda individual para: ${namedBarbers.join(', ')}.`
+                        : 'Ahora crea una agenda limpia en un clic o elige una de las que ya tienes abajo.'}
+                    </span>
                   </div>
                   <button
                     type="button"
                     class="btn btn-sm btn-ghost"
                     disabled={busy !== null}
-                    onClick={() => void loadCalendars()}
+                    onClick={() => void handleConnectGoogle()}
                   >
-                    <IconRefresh size={15} aria-hidden="true" />
-                    Recargar
+                    Cambiar cuenta
                   </button>
                 </div>
-                <div class="surface-card-body">
-                  {busy === 'calendars' && <p class="field-hint">Cargando calendarios…</p>}
-                  {calendarError && (
-                    <div class="inline-callout" role="alert">
-                      <div class="inline-callout-head">
-                        <IconAlertTriangle size={18} aria-hidden="true" />
-                        <strong>No se pudieron cargar los calendarios</strong>
-                      </div>
-                      <p class="field-hint">{calendarError}</p>
-                    </div>
-                  )}
-                  {calendarList && calendarList.length === 0 && (
-                    <p class="field-hint">
-                      La cuenta no tiene calendarios editables. Crea uno nuevo abajo.
-                    </p>
-                  )}
-                  {calendarList && calendarList.length > 0 && (
-                    <div class="editor-stack">
-                      {calendarList.map((calendar) => (
-                        <label
-                          key={calendar.id}
-                          class={`first-run-option ${draft.calendarId === calendar.id ? 'is-selected' : ''}`}
-                        >
-                          <input
-                            type="radio"
-                            name="first-run-calendar"
-                            checked={draft.calendarId === calendar.id}
-                            onChange={() => patchDraft({ calendarId: calendar.id })}
-                          />
-                          <span>
-                            <strong>{calendar.summary}</strong>
-                            {calendar.primary ? ' (principal)' : ''}
-                            <span class="field-hint"> — {calendar.id}</span>
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
 
-            <div class="surface-card">
-              <div class="surface-card-header">
-                <div>
-                  <h3 class="surface-card-title">O crear un calendario nuevo</h3>
-                  <p class="surface-card-meta">
-                    Un calendario dedicado solo para las citas de Seresta.
-                  </p>
-                </div>
-              </div>
-              <div class="surface-card-body">
-                <div class="form-grid-2">
-                  <label class="field">
-                    <span class="field-label">Nombre del calendario</span>
-                    <input
-                      type="text"
-                      class="input"
-                      placeholder={`${draft.name.trim() || 'Mi negocio'} - Citas`}
-                      value={newCalendarName}
-                      onInput={(e) => setNewCalendarName(e.currentTarget.value)}
-                    />
-                  </label>
-                  <div class="field">
-                    <span class="field-label">&nbsp;</span>
-                    <button
-                      type="button"
-                      class="btn"
-                      disabled={busy !== null || googleState !== 'connected'}
-                      onClick={() => void handleCreateCalendar()}
-                    >
-                      <IconCalendarPlus size={16} aria-hidden="true" />
-                      {busy === 'create-calendar' ? 'Creando…' : 'Crear calendario'}
-                    </button>
+                <div class="surface-card">
+                  <div class="surface-card-header">
+                    <div>
+                      <h3 class="surface-card-title">
+                        Opción recomendada: crear una agenda nueva exclusiva para tus citas
+                      </h3>
+                      <p class="surface-card-meta">
+                        Así no mezclas citas de la barbería con recordatorios personales de tu Gmail.
+                      </p>
+                    </div>
+                  </div>
+                  <div class="surface-card-body">
+                    <div class="form-grid-2">
+                      <label class="field">
+                        <span class="field-label">Nombre para tu nueva agenda</span>
+                        <input
+                          type="text"
+                          class="input"
+                          placeholder={`${draft.name.trim() || 'Mi barbería'} - Citas`}
+                          value={newCalendarName}
+                          onInput={(e) => setNewCalendarName(e.currentTarget.value)}
+                        />
+                      </label>
+                      <div class="field wizard-field-action">
+                        <button
+                          type="button"
+                          class="btn btn-primary"
+                          disabled={busy !== null}
+                          onClick={() => void handleCreateCalendar()}
+                        >
+                          <IconCalendarPlus size={17} aria-hidden="true" />
+                          {busy === 'create-calendar'
+                            ? 'Creando agenda…'
+                            : 'Crear y seleccionar esta agenda'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </div>
 
-            {draft.calendarId.trim() && (
-              <div class="first-run-selected">
-                <IconCalendar size={16} aria-hidden="true" />
-                <span>
-                  Calendario seleccionado: <strong>{draft.calendarId.trim()}</strong>
-                </span>
-              </div>
+                <div class="surface-card">
+                  <div class="surface-card-header">
+                    <div>
+                      <h3 class="surface-card-title">O usar una agenda que ya existe en tu cuenta</h3>
+                      <p class="surface-card-meta">
+                        Marca con un clic cuál calendario quieres dejar vinculado al negocio:
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost"
+                      disabled={busy !== null}
+                      onClick={() => void loadCalendars()}
+                    >
+                      <IconRefresh size={15} aria-hidden="true" />
+                      Actualizar lista
+                    </button>
+                  </div>
+                  <div class="surface-card-body">
+                    {busy === 'calendars' && <p class="field-hint">Buscando tus calendarios en Google…</p>}
+                    {calendarError && (
+                      <div class="inline-callout" role="alert">
+                        <div class="inline-callout-head">
+                          <IconAlertTriangle size={18} aria-hidden="true" />
+                          <strong>No pude leer tus calendarios</strong>
+                        </div>
+                        <p class="field-hint">{calendarError}</p>
+                      </div>
+                    )}
+                    {calendarList && calendarList.length === 0 && (
+                      <p class="field-hint">
+                        No encontré calendarios editables en esta cuenta. Usa el botón de arriba para crear uno nuevo.
+                      </p>
+                    )}
+                    {calendarList && calendarList.length > 0 && (
+                      <div class="editor-stack">
+                        {calendarList.map((calendar) => {
+                          const selected = draft.calendarId === calendar.id;
+                          return (
+                            <label
+                              key={calendar.id}
+                              class={`first-run-option ${selected ? 'is-selected' : ''}`}
+                            >
+                              <input
+                                type="radio"
+                                name="first-run-calendar"
+                                checked={selected}
+                                onChange={() => patchDraft({ calendarId: calendar.id })}
+                              />
+                              <div class="first-run-option-copy">
+                                <strong>{calendar.summary}</strong>
+                                <span class="field-hint">
+                                  {calendar.primary
+                                    ? 'Calendario principal de tu correo Gmail'
+                                    : 'Agenda secundaria'}
+                                </span>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
             )}
 
             <details class="advanced-details">
-              <summary>Opción avanzada: escribir el ID del calendario</summary>
+              <summary>Opción técnica avanzada: pegar un ID de calendario manualmente</summary>
               <div class="advanced-details-body">
                 <label class="field">
                   <span class="field-label">ID de Google Calendar</span>
@@ -626,7 +854,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                     onInput={(e) => patchDraft({ calendarId: e.currentTarget.value })}
                   />
                   <span class="field-hint">
-                    Úsalo solo si ya conoces el identificador exacto del calendario.
+                    Solo si alguien de soporte te dio el identificador exacto de un calendario existente.
                   </span>
                 </label>
               </div>
@@ -638,11 +866,15 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
         return (
           <div class="editor-stack">
             <div class="surface-card">
+              <div class="surface-card-header">
+                <h3 class="surface-card-title">Resumen de tu configuración</h3>
+                <span class="status-pill tone-success">Listo para guardar</span>
+              </div>
               <div class="surface-card-body first-run-summary">
                 {renderSummaryRow(
-                  'Negocio',
+                  'Barbería y WhatsApp',
                   draft.name.trim() || 'Sin nombre',
-                  `${normalizeWhatsappDigits(draft.whatsappNumber)} · ${draft.timeZone.trim()}`,
+                  `+${normalizeWhatsappDigits(draft.whatsappNumber)} · ${draft.timeZone.trim()}`,
                   'business',
                 )}
                 {renderSummaryRow(
@@ -654,23 +886,63 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   '',
                   'services',
                 )}
-                {renderSummaryRow('Horarios', summarizeWeeklyHours(draft), '', 'hours')}
+                {renderSummaryRow('Horario general', summarizeWeeklyHours(draft), '', 'hours')}
                 {renderSummaryRow(
-                  'Equipo',
-                  draft.barbers.length === 0
-                    ? 'Solo yo (calendario del negocio)'
-                    : draft.barbers.map((barber) => barber.name.trim()).filter(Boolean).join(' · '),
+                  'Equipo de barberos',
+                  namedBarbers.length === 0
+                    ? 'Atiendo solo yo (agenda general)'
+                    : `${namedBarbers.join(' · ')} (se creará 1 agenda por barbero)`,
                   '',
                   'team',
                 )}
-                {renderSummaryRow('Calendario', draft.calendarId.trim() || 'Sin calendario', '', 'calendar')}
+                {renderSummaryRow(
+                  'Google Calendar',
+                  selectedCalendarLabel(),
+                  googleState === 'connected'
+                    ? 'Cuenta Gmail autorizada y conectada'
+                    : 'Pendiente de autorizar cuenta Gmail en el navegador',
+                  'calendar',
+                )}
               </div>
             </div>
 
-            <p class="field-hint">
-              Al guardar, Seresta queda configurada. Para recibir mensajes deberás iniciarla y
-              escanear el código QR de WhatsApp desde Inicio.
-            </p>
+            {googleState !== 'connected' && (
+              <div class="inline-callout" role="status">
+                <div class="inline-callout-head">
+                  <IconAlertTriangle size={18} aria-hidden="true" />
+                  <strong>Aún no has autorizado tu cuenta de Google en el navegador</strong>
+                </div>
+                <p class="field-hint">
+                  Para poder encender Seresta ahora mismo necesitas conectar tu Gmail. También puedes guardar
+                  tus datos e ir al panel principal para conectarlo más tarde.
+                </p>
+                <div class="btn-row">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    disabled={busy !== null}
+                    onClick={() => void handleConnectGoogle()}
+                  >
+                    <IconPlugConnected size={15} aria-hidden="true" />
+                    {busy === 'google' ? 'Esperando navegador…' : 'Conectar Google ahora'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div class="surface-card">
+              <div class="surface-card-header">
+                <div class="btn-row">
+                  <IconBrandWhatsapp size={20} aria-hidden="true" />
+                  <h3 class="surface-card-title">
+                    ¿Cómo conectarás el WhatsApp del celular al encender Seresta?
+                  </h3>
+                </div>
+              </div>
+              <div class="surface-card-body">
+                <WhatsAppQrStepsGuide />
+              </div>
+            </div>
           </div>
         );
 
@@ -693,78 +965,125 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
           {detail && <p class="field-hint">{detail}</p>}
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onClick={() => goTo(target)}>
-          Editar
+          Cambiar
         </button>
       </div>
     );
   }
+
+  const activeMascot =
+    stage === 'calendar' && googleState === 'connected'
+      ? 'feliz'
+      : (currentStep?.mascot ?? 'saludo');
 
   return (
     <div
       class="first-run-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Configuración inicial"
+      aria-label="Asistente de bienvenida de Seresta"
     >
       <div class="first-run-card first-run-wizard">
         {stage === 'welcome' ? (
-          <>
-            <div class="first-run-card-head">
-              <img
-                class="first-run-mascot"
-                src={mascotAssetPath('saludo')}
-                alt=""
-                aria-hidden="true"
-              />
-              <div>
-                <p class="eyebrow">Bienvenido a Seresta</p>
-                <h1 class="first-run-title">Vamos a preparar tu negocio</h1>
-                <p class="view-subtitle">
-                  Te acompaño paso a paso. Toma unos minutos y puedes salir cuando quieras;
-                  retomaremos desde aquí la próxima vez.
-                </p>
+          <div class="wizard-welcome-wrap">
+            <div class="wizard-brand-bar">
+              <img class="wizard-brand-logo" src="./assets/seresta-logo.svg" alt="Seresta" />
+              <span class="status-pill tone-info">Configuración guiada · 3 minutos</span>
+            </div>
+
+            <SerestaDialogueCard
+              mascot="saludo"
+              poseKey="wizard-welcome"
+              title="¡Hola! Soy Seresta, la recepcionista virtual de tu barbería"
+              badge="Bienvenida"
+              message="No necesitas saber de computación: yo te acompaño paso a paso para dejar listas tus citas por WhatsApp y tu agenda en Google Calendar. Cuando terminemos (o si prefieres explorar antes), te haré un recorrido iluminando cada botón."
+            />
+
+            <div class="wizard-pillar-grid">
+              <div class="wizard-pillar-card">
+                <div class="wizard-pillar-icon">
+                  <IconCut size={20} aria-hidden="true" />
+                </div>
+                <div>
+                  <strong>1. Tu local y servicios</strong>
+                  <p>Cómo se llama tu barbería, qué cortes haces y cuántos minutos dura cada uno.</p>
+                </div>
+              </div>
+
+              <div class="wizard-pillar-card">
+                <div class="wizard-pillar-icon">
+                  <IconClock size={20} aria-hidden="true" />
+                </div>
+                <div>
+                  <strong>2. Tus horarios reales</strong>
+                  <p>Qué días abres y a qué hora, incluyendo tu descanso de almuerzo si cierras al mediodía.</p>
+                </div>
+              </div>
+
+              <div class="wizard-pillar-card">
+                <div class="wizard-pillar-icon">
+                  <IconCalendarCheck size={20} aria-hidden="true" />
+                </div>
+                <div>
+                  <strong>3. Agenda en tu Gmail</strong>
+                  <p>Conectamos Google Calendar en 3 clics para que tú y tus barberos vean las citas en su celular.</p>
+                </div>
+              </div>
+
+              <div class="wizard-pillar-card">
+                <div class="wizard-pillar-icon">
+                  <IconBrandWhatsapp size={20} aria-hidden="true" />
+                </div>
+                <div>
+                  <strong>4. WhatsApp con código QR</strong>
+                  <p>Funciona como WhatsApp Web: escaneas un QR con el celular del negocio sin perder tus chats.</p>
+                </div>
               </div>
             </div>
 
-            <ol class="first-run-steps">
-              <li>
-                <strong>Tu negocio:</strong> nombre, WhatsApp y zona horaria.
-              </li>
-              <li>
-                <strong>Servicios y horarios:</strong> qué ofreces y cuándo atiendes.
-              </li>
-              <li>
-                <strong>Equipo:</strong> quién atiende (opcional).
-              </li>
-              <li>
-                <strong>Google Calendar:</strong> dónde se agendan las citas.
-              </li>
-            </ol>
-
-            <div class="btn-row first-run-actions">
+            <div class="wizard-welcome-footer">
               <button
                 type="button"
                 class="btn btn-primary btn-lg"
                 onClick={() => setStage('business')}
               >
-                Empezar
+                <IconSparkles size={18} aria-hidden="true" />
+                Comenzar configuración guiada
               </button>
-              <button type="button" class="btn" onClick={props.onDismiss}>
-                Más tarde
+              <button type="button" class="btn btn-ghost" onClick={props.onDismiss}>
+                Configurar después y ver recorrido
               </button>
             </div>
-          </>
+          </div>
         ) : (
           <>
             <div class="first-run-wizard-head">
-              <div>
-                <p class="eyebrow">Configuración inicial</p>
-                <h1 class="first-run-title first-run-step-title">{currentStep?.title}</h1>
-                <p class="view-subtitle">{currentStep?.description}</p>
+              <div class="wizard-head-left">
+                <img
+                  class="wizard-head-isotipo"
+                  src="./assets/seresta-isotipo.svg"
+                  alt=""
+                  aria-hidden="true"
+                />
+                <div>
+                  <p class="wizard-eyebrow">
+                    Paso {stepIndex + 1} de {FIRST_RUN_STEPS.length} · Configuración inicial
+                  </p>
+                  <h1 class="first-run-title first-run-step-title">{currentStep?.title}</h1>
+                </div>
               </div>
-              <button type="button" class="btn btn-sm btn-ghost" onClick={props.onDismiss}>
-                Salir
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                disabled={busy !== null}
+                onClick={props.onDismiss}
+              >
+                Configurar después
               </button>
+            </div>
+
+            <div class="wizard-progress-track" aria-hidden="true">
+              <div class={`wizard-progress-fill step-${stepIndex + 1}`} />
             </div>
 
             <ol class="first-run-stepper" aria-label="Pasos de la configuración">
@@ -791,24 +1110,40 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
             </ol>
 
             <div class="first-run-body">
+              {currentStep && (
+                <SerestaDialogueCard
+                  mascot={activeMascot}
+                  poseKey={`wizard-${stage}-${googleState}`}
+                  title={
+                    stage === 'calendar' && googleState === 'connected'
+                      ? '¡Perfecto! Ya tengo acceso a tu Google Calendar'
+                      : currentStep.serestaTipTitle
+                  }
+                  badge={`Paso ${stepIndex + 1} de ${FIRST_RUN_STEPS.length}`}
+                  message={
+                    stage === 'calendar' && googleState === 'connected'
+                      ? 'Te recomiendo pulsar «Crear y seleccionar esta agenda» para dejar un calendario limpio exclusivo de citas, o elegir abajo uno que ya tengas.'
+                      : currentStep.serestaTip
+                  }
+                />
+              )}
+
               {renderStepBody()}
               {renderIssues()}
             </div>
 
             <div class="first-run-footer">
-              <span class="field-hint">
-                Paso {stepIndex + 1} de {FIRST_RUN_STEPS.length}
-              </span>
-              <div class="btn-row">
-                <button
-                  type="button"
-                  class="btn btn-ghost"
-                  disabled={busy !== null}
-                  onClick={goBack}
-                >
-                  Atrás
-                </button>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                disabled={busy !== null}
+                onClick={goBack}
+              >
+                <IconChevronLeft size={16} aria-hidden="true" />
+                Anterior
+              </button>
 
+              <div class="btn-row">
                 {stage === 'review' ? (
                   <>
                     <button
@@ -817,26 +1152,27 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                       disabled={busy !== null}
                       onClick={() => void handleFinish(false)}
                     >
-                      Guardar sin iniciar
+                      Guardar e ir al panel
                     </button>
                     <button
                       type="button"
-                      class="btn btn-primary"
+                      class="btn btn-start-solid btn-lg"
                       disabled={busy !== null}
                       onClick={() => void handleFinish(true)}
                     >
-                      {busy === 'save' ? 'Guardando…' : 'Guardar y empezar'}
+                      <IconPlayerPlay size={17} aria-hidden="true" />
+                      {busy === 'save' ? 'Guardando…' : 'Guardar y encender Seresta'}
                     </button>
                   </>
                 ) : (
                   <button
                     type="button"
-                    class="btn btn-primary"
+                    class="btn btn-primary btn-lg"
                     disabled={busy !== null}
                     onClick={goNext}
                   >
-                    Continuar
-                    <IconChevronRight size={16} aria-hidden="true" />
+                    Siguiente paso
+                    <IconChevronRight size={17} aria-hidden="true" />
                   </button>
                 )}
               </div>

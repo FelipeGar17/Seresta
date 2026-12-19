@@ -18,6 +18,7 @@ import type {
   JsonObject,
   WeekdayKey,
 } from './config-model.js';
+import type { Mascot } from './status-copy.js';
 
 export type FirstRunStepId =
   | 'business'
@@ -33,50 +34,91 @@ export interface FirstRunStepDefinition {
   label: string;
   title: string;
   description: string;
+  mascot: Mascot;
+  serestaTipTitle: string;
+  serestaTip: string;
 }
+
+export interface ServicePreset {
+  name: string;
+  durationMinutes: number;
+  price: number;
+}
+
+/** Plantillas rápidas de un clic para que el dueño no empiece desde cero. */
+export const QUICK_SERVICE_PRESETS: ReadonlyArray<ServicePreset> = [
+  { name: 'Corte clásico', durationMinutes: 30, price: 25000 },
+  { name: 'Arreglo de barba', durationMinutes: 20, price: 18000 },
+  { name: 'Corte + Barba', durationMinutes: 50, price: 38000 },
+  { name: 'Corte infantil', durationMinutes: 30, price: 22000 },
+];
 
 export const FIRST_RUN_STEPS: ReadonlyArray<FirstRunStepDefinition> = [
   {
     id: 'business',
     label: 'Negocio',
-    title: 'Cuéntame de tu negocio',
+    title: 'Cuéntame de tu barbería',
     description:
-      'Estos datos aparecen en los mensajes de WhatsApp y definen cómo se calculan «hoy» y «mañana».',
+      'Con estos tres datos básicos sabré cómo saludar a tus clientes y en qué horario calcular tus citas.',
+    mascot: 'saludo',
+    serestaTipTitle: '¡Empecemos por lo básico!',
+    serestaTip:
+      'Solo escribe el nombre de tu local y el número de celular donde recibes WhatsApp. Todavía no tienes que tomar el teléfono: al final te enseño en 4 pasos cómo escanear el código QR.',
   },
   {
     id: 'services',
     label: 'Servicios',
     title: '¿Qué servicios ofreces?',
     description:
-      'Cada servicio define cuánto tiempo bloquea Seresta en tu calendario. Puedes ajustar precios después.',
+      'Agrega los cortes o servicios que pueden pedir por WhatsApp y cuántos minutos toma cada uno.',
+    mascot: 'trabajando',
+    serestaTipTitle: '¿Por qué importan los minutos?',
+    serestaTip:
+      'Uso la duración de cada servicio para calcular automáticamente qué horas están libres sin que dos citas se pisen. Puedes tocar los botones rápidos de abajo para llenarlos en un clic.',
   },
   {
     id: 'hours',
     label: 'Horarios',
-    title: '¿Cuándo atiendes?',
+    title: '¿En qué días y horas atiendes?',
     description:
-      'Marca los días de apertura y sus tramos. Si cierras al mediodía, agrega un segundo tramo.',
+      'Marca los días abiertos. Si cierras al mediodía para almorzar, pulsa «Agregar tramo» en ese día.',
+    mascot: 'pensando',
+    serestaTipTitle: 'Ya te adelanté un horario típico',
+    serestaTip:
+      'Por defecto dejé marcado de lunes a sábado de 09:00 a 19:00 y domingo cerrado. Cámbialo a tu gusto o agrega tu descanso de almuerzo.',
   },
   {
     id: 'team',
     label: 'Equipo',
-    title: '¿Quién atiende las citas?',
+    title: '¿Quiénes atienden en el local?',
     description:
-      'Si trabaja más de una persona, agrégalas aquí. Seresta creará un calendario para cada barbero con Google conectado.',
+      'Si trabajan varias personas, agrégalas aquí para que cada una tenga su propia agenda sin cruces.',
+    mascot: 'explicando',
+    serestaTipTitle: '¿Trabajas solo o con más barberos?',
+    serestaTip:
+      'Si trabajas tú solo, puedes pulsar «Continuar» sin agregar a nadie. Si son varios y escribes su correo Gmail, les compartiré su agenda para que vean sus citas en su propio celular.',
   },
   {
     id: 'calendar',
-    label: 'Calendario',
-    title: 'Conecta tu calendario',
+    label: 'Google Calendar',
+    title: 'Conecta tu agenda de Google',
     description:
-      'Seresta agenda las citas en Google Calendar. Elige el calendario del negocio o crea uno nuevo.',
+      'Autoriza tu correo Gmail en el navegador y elige o crea con un clic la agenda donde guardaré las citas.',
+    mascot: 'explicando',
+    serestaTipTitle: 'Tu agenda gratis en el celular y el PC',
+    serestaTip:
+      'No necesitas instalar nada raro: usamos el Google Calendar de tu cuenta Gmail habitual. Sigue los 3 pasos de abajo para darme permiso y yo me encargo del resto.',
   },
   {
     id: 'review',
-    label: 'Listo',
-    title: 'Revisa y empieza',
+    label: 'WhatsApp y listo',
+    title: '¡Revisa todo y prepárate para WhatsApp!',
     description:
-      'Comprueba el resumen. Al guardar, Seresta queda configurada para atender por WhatsApp.',
+      'Verifica tus datos y mira cómo vincular el WhatsApp del celular del negocio con el código QR.',
+    mascot: 'celebracion',
+    serestaTipTitle: '¡Estamos a un clic de terminar!',
+    serestaTip:
+      'Revisa el resumen y lee los 4 pasos de WhatsApp aquí abajo. Al guardar te llevaré a la pantalla principal y te haré un recorrido rápido iluminando cada botón.',
   },
 ];
 
@@ -289,7 +331,11 @@ export function validateTeamStep(draft: BusinessFormDraft): FirstRunCheck {
 
 export function validateCalendarStep(draft: BusinessFormDraft): FirstRunCheck {
   if (!draft.calendarId.trim()) {
-    return check([issue('Elige un calendario de tu cuenta de Google o crea uno nuevo.')]);
+    return check([
+      issue(
+        'Conecta tu cuenta de Google con el botón azul y crea o selecciona una agenda antes de continuar.',
+      ),
+    ]);
   }
   return check([]);
 }

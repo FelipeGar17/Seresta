@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, errorMessage } from '../api.js';
 import type { DesktopStatusSnapshot } from '../api.js';
+import { GoogleCalendarAuthGuide, WhatsAppQrStepsGuide } from '../components/ConnectionGuides.js';
 import { QrBanner } from '../components/QrBanner.js';
 import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
@@ -196,6 +197,12 @@ export function ConnectionsView(props: ConnectionsViewProps) {
           <p class="field-hint">
             La sesión se guarda únicamente en este computador. Si cambias de teléfono o cierras la sesión desde el celular, aquí aparecerá un nuevo código QR.
           </p>
+          <details class="advanced-details">
+            <summary>¿Cómo escaneo el código QR desde mi celular paso a paso?</summary>
+            <div class="advanced-details-body">
+              <WhatsAppQrStepsGuide />
+            </div>
+          </details>
           {wa.action === 'retry' && (
             <div class="btn-row">
               <button
@@ -232,6 +239,12 @@ export function ConnectionsView(props: ConnectionsViewProps) {
           <p class="field-hint">
             Seresta solicita permiso de Google Calendar únicamente para crear los calendarios de tus barberos, compartirlos con su correo y consultar/registrar citas. La autorización se abre siempre en tu navegador seguro.
           </p>
+          <details class="advanced-details">
+            <summary>¿Qué pasos debo seguir en el navegador al conectar mi Gmail?</summary>
+            <div class="advanced-details-body">
+              <GoogleCalendarAuthGuide compact />
+            </div>
+          </details>
           {missingCalendarsCount > 0 && (
             <p class="text-warn">
               Hay {missingCalendarsCount} barbero(s) activo(s) sin calendario individual creado todavía.

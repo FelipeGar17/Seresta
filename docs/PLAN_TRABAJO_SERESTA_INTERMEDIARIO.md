@@ -1,16 +1,16 @@
 # Plan de trabajo: Seresta Intermediario
 
-**Estado:** Fase 0 cerrada por el Product Owner el 8 de diciembre de 2026;
-Fase 1 en progreso. Se prepara una prueba vertical controlada sobre el Worker
-y D1 de staging con WhatsApp Cloud API, el núcleo conversacional y Google
-Calendar. La integración aún no se ha desplegado ni se ha probado con APIs
-reales; no hay una integración lista para clientes ni una decisión de
-alojamiento de producción.
+**Estado:** Fase 0 cerrada. La prueba de viabilidad de Fase 1 quedó completada
+el 15 de diciembre de 2026 con reservas y cancelación reales en staging. El
+Product Owner eligió Cloudflare Workers + D1 como plataforma objetivo de la
+primera versión de producción, condicionada a completar la fiabilidad,
+aislamiento y privacidad de las fases posteriores. El Worker actual sigue
+siendo un piloto y no está listo para clientes. Siguiente: Fase 2.
 **Última actualización:** 15 de diciembre de 2026
 **Alcance:** producto 2 de Seresta. Este documento registra decisiones de
 producto, dependencias, entregables y criterios de aceptación. El trabajo se
-implementará y aceptará fase por fase; la arquitectura de producción sigue
-pendiente de los resultados de la prueba técnica.
+implementará y aceptará fase por fase; esta decisión de plataforma no equivale
+a aprobar el despliegue actual para producción.
 
 ## 1. Objetivo
 
@@ -278,31 +278,42 @@ Este documento no cambia ni revierte esos cambios.
 
 ### Estado de la prueba vertical controlada
 
-El Worker de staging ahora tiene código local para componer el coordinador
-compartido con adaptadores D1, Google Calendar REST y WhatsApp Cloud API. El
-procesamiento está restringido al remitente y `phone_number_id` de prueba.
-Conserva el ID de WhatsApp como identidad del chat y el número de teléfono por
-separado cuando Meta lo entrega. El webhook valida la firma y persiste el ID y
-el mensaje antes de responder; el trabajo se programa con `waitUntil`.
+El Worker de staging está desplegado con el coordinador compartido y
+adaptadores D1, Google Calendar REST y WhatsApp Cloud API. El procesamiento
+está restringido al remitente y `phone_number_id` de prueba. Conserva el ID de
+WhatsApp como identidad del chat y el número de teléfono por separado cuando
+Meta lo entrega. El webhook valida la firma y persiste el ID y el mensaje antes
+de responder; el trabajo se programa con `waitUntil`.
 
-La integración no está desplegada y todavía no se han llamado APIs reales de
-Meta o Google. Las migraciones remotas `0002`, `0003` y `0004` se aplicaron el
-14 de diciembre de 2026; Wrangler confirmó que no quedan migraciones
-pendientes. Esto solo modificó el esquema D1. El `waitUntil` y la cola D1
-actual solo son adecuados para esta prueba secuencial de un remitente:
-no ofrecen por sí solos recuperación durable multiusuario, leases ni fencing.
-Los cuerpos de mensajes y respuestas permanecen en D1 sin una política de
-retención implementada, por lo que no debe recibir datos de terceros ni usarse
-como servicio de producción.
+Las migraciones remotas `0002`, `0003` y `0004` se aplicaron el 14 de diciembre
+de 2026. El 15 de diciembre se verificaron los nueve nombres de secrets y el
+dry-run, y se desplegó la versión inicial con Graph API `v25.0`; la URL
+existente se conservó. Una petición GET sin token de verificación respondió
+403, como se esperaba.
 
-Validación local reciente: `npm run build` y las pruebas focalizadas del
-webhook/transporte de WhatsApp pasan. Esto verifica compilación y contratos,
-no disponibilidad real de las credenciales, permisos de Google/Meta ni el
-comportamiento desplegado. El siguiente paso operativo es consultar el estado
-de migraciones de la D1 remota antes de aplicar cambios o desplegar; conservar
-la URL de callback existente y configurar secretos únicamente desde el
-dashboard de Cloudflare. El procedimiento paso a paso está en el README del
-spike.
+La primera respuesta real tardó 3,9 segundos (medición puntual, no benchmark).
+La configuración inicial no tenía barberos activos; después se corrigió.
+OAuth devolvió primero 401 y el calendario general 404. Tras refrescar las
+credenciales, el usuario aprobó usar el calendario directo de Cristian, ya
+utilizado por Seresta Local. El OAuth account posee ese calendario. La
+recuperación de mensajes pendientes produjo respuestas duplicadas; el usuario
+inició después una conversación limpia.
+
+En la prueba limpia del 15 de diciembre, el usuario confirmó que la cita se
+creó y aparece en Google Calendar. Un agregado de D1 verificó exactamente una
+reserva `confirmed`. La primera integración vertical real de WhatsApp al
+calendario queda demostrada para el remitente de prueba. El usuario también
+validó manualmente la cancelación y confirmó que funcionó. Build, 13 pruebas
+del spike y Wrangler dry-run pasan. Esto prueba el camino feliz de un negocio y
+un remitente, no la recuperación ante fallos ni el aislamiento multi-negocio.
+Workers + D1 quedan elegidos para la primera versión, pero el Worker actual
+sigue siendo solo un piloto secuencial: `waitUntil` y la bandeja D1 no
+proporcionan por sí solos recuperación durable multiusuario, leases ni fencing.
+La retención de mensajes/respuestas también debe completarse antes de producción.
+Estos son pendientes de implementación en las fases 2, 5, 7 y 9; no hace falta
+repetir las pruebas manuales de reserva/cancelación exitosas. La versión activa
+incluye diagnóstico que registra solo el código OAuth sanitizado, nunca
+descripciones ni credenciales (`748feef2-d2c1-4ed0-9578-990ad48d22cc`).
 
 ## 6. Arquitectura objetivo a evaluar
 
@@ -339,23 +350,26 @@ WhatsApp Business central
 
 ### Alojamiento y base de datos
 
-Cloudflare se eligió para la primera prueba técnica, no para producción. La web
-de iQFeeDex ya está desplegada en Cloudflare, pero el repositorio auditado no
-contiene su frontend. Se propone mantener la web pública en el alojamiento
-actual y comprobar qué componentes sirven mejor el portal y el runtime:
+Cloudflare Workers + D1 se eligieron como plataforma objetivo de la primera
+versión de producción, tras probar en staging el flujo real de WhatsApp,
+persistencia y Google Calendar. La web de iQFeeDex ya está desplegada en
+Cloudflare, pero el repositorio auditado no contiene su frontend. Se propone
+mantener la web pública en el alojamiento actual y completar el portal y el
+runtime sobre esta plataforma:
 
 | Opción | Componentes | Ventajas | Costos/riesgos a validar |
 |---|---|---|---|
-| **Cloudflare (preferida para la prueba técnica)** | Mantener el sitio actual en Cloudflare; evaluar Pages o Worker Static Assets para el portal; Workers para API, OAuth y webhook; D1 para SQL; Workflows o Cron para vencimientos y tareas durables. | Ya usan Cloudflare; encaja con webhooks HTTP; no requiere proceso Node siempre activo; D1 usa SQL compatible con SQLite; Workflows persiste pasos y esperas. | El proyecto usa `better-sqlite3`, que no se debe asumir compatible con Workers: hay que crear y probar un adaptador D1. Revisar compatibilidad de `googleapis`, límites y costos; las cuotas gratuitas son límites operativos, no una garantía de servicio sin costo. |
+| **Cloudflare (elegido para la primera versión)** | Mantener el sitio actual en Cloudflare; evaluar Pages o Worker Static Assets para el portal; Workers para API, OAuth y webhook; D1 para SQL; definir el mecanismo durable de procesamiento y vencimientos en las fases correspondientes. | La prueba real ya confirmó que Workers + D1 pueden ejecutar el camino WhatsApp–reserva/cancelación–Google Calendar sin un proceso Node siempre activo. | El Worker actual todavía no implementa recuperación durable de la bandeja, aislamiento multi-negocio ni retención completa. Completar esos requisitos, OAuth web y las pruebas de carga/operación antes del lanzamiento. Las cuotas gratuitas son límites operativos, no una garantía de servicio sin costo. |
 | **Servicio Node.js administrado** | Mantener el portal en Cloudflare; alojar API/webhook en un contenedor o servicio Node con PostgreSQL administrado y cola/tareas programadas. | Runtime Node conocido y más compatible con el código existente; persistencia relacional administrada. | Aún requiere reemplazar SQLite local para el servicio multi-instancia; agrega proveedor, base, copias, secretos, alertas y costo mínimo. |
 | **Un único Node.js con SQLite persistente** | Contenedor Node y disco persistente para el piloto. | Menor migración inmediata de almacenamiento. | Una sola instancia, límites de concurrencia/escala, copias y recuperación. No se recomienda como arquitectura final del SaaS sin validar sus límites. |
 
-**Decisión provisional acordada:** probar primero Cloudflare. Pages o Worker
-Static Assets para el portal, Workers para API/webhook, D1 para SQL y Workflows
-o Cron para vencimientos son componentes candidatos, no una arquitectura de
-producción ya cerrada. Si la compatibilidad de dependencias, la duración de
-tareas o la persistencia exigen demasiadas concesiones, evaluar Node.js
-administrado para el backend; no migrar el producto local.
+**Decisión acordada el 15 de diciembre de 2026:** usar Cloudflare Workers + D1
+como base de la primera versión de producción de Seresta Intermediario. La
+prueba piloto valida la viabilidad técnica, no el estado de producción del
+código actual. Las fases 2–9 implementarán y comprobarán aislamiento,
+recuperación durable, OAuth por propietario, retención y operación. Reabrir la
+opción de Node.js administrado solo si una limitación concreta de Cloudflare
+bloquea esos criterios; no migrar el producto local.
 
 #### Precios oficiales revisados — 8 de diciembre de 2026
 
@@ -601,16 +615,15 @@ el motor o construir el portal completo.
 - Crear una prueba aislada de Worker que recibe un webhook, valida el desafío
   y firma, persiste un ID idempotente en D1 y responde sin ejecutar el diálogo
   dentro del tiempo de respuesta del webhook.
-- Probar persistencia y acceso a estado desde D1; comparar Workflows con D1 +
-  Cron para un vencimiento que debe sobrevivir reinicios.
-- Probar el OAuth web de Google con una cuenta de prueba y la creación/lectura
-  de calendarios secundarios. Verificar scopes mínimos, refresh, revocación y
-  compatibilidad de `googleapis`.
+- Probar persistencia e idempotencia desde D1 y conectar el Worker a una cuenta
+  de Google de prueba para consultar, reservar y cancelar en un Calendar.
+  El OAuth web por propietario, la creación de calendarios por trabajador y
+  la revocación completa corresponden a la Fase 4.
 - Usar el número, ID y token de prueba de Meta ya proporcionados para la
   integración de pruebas autorizada; no registrar sus valores en este plan ni
   en el repositorio.
-- Comprobar rutas/subdominio del portal independiente y límites/costo con
-  datos sintéticos.
+- Mantener una estimación inicial de límites y costos; medir uso real y alertas
+  como parte de la Fase 9. El subdominio y el portal corresponden a la Fase 3.
 - Evaluar WhatsApp Flow/selector de fecha como experimento opcional. Si
   horarios dinámicos o compatibilidad fallan, continuar con conversación de
   texto y botones/listas disponibles.
@@ -622,11 +635,13 @@ la prueba. No copiar `better-sqlite3` al Worker.
 **Entregable:** spike ejecutable y una decisión de arquitectura breve con
 resultados, límites, riesgos y recomendación `go / ajustar / usar Node.js`.
 
-**Aceptación:** se demuestra webhook verificado, persistencia idempotente,
-OAuth/calendario y una espera durable en entornos de prueba; se documenta qué
-no funciona y qué cuesta. Todas las pruebas automatizadas usan mocks o
-fixtures. Las pruebas manuales con cuentas externas se hacen aparte y con
-autorización; nunca con datos reales de clientes.
+**Aceptación:** se demuestra webhook verificado, persistencia idempotente y
+conexión real de prueba a Google Calendar; se documentan límites y costos
+estimados. La durabilidad de reintentos y recuperación se implementa y acepta
+en las fases 5 y 7 antes de producción; no bloquea la decisión de plataforma.
+Todas las pruebas automatizadas usan mocks o fixtures. Las pruebas manuales
+con cuentas externas se hacen aparte y con autorización; nunca con datos reales
+de clientes.
 
 #### Registro de avance — 9 de noviembre de 2026
 
@@ -805,6 +820,21 @@ validar el ciclo de vida completo y resolver los puntos externos.
 - **Meta — 12 de noviembre:** el usuario confirmó que Meta aprobó la verificación
   del negocio. Falta agregar/configurar el número dedicado; esto todavía no
   valida el webhook, los permisos de envío ni la integración del producto.
+
+#### Cierre de Fase 1 — 15 de diciembre de 2026
+
+El remitente autorizado completó en staging una reserva visible en Google
+Calendar y luego validó la cancelación. Con esta evidencia se cierra la fase
+como **viabilidad técnica** y se eligen Workers + D1 para la primera versión.
+Esto no aprueba el Worker actual para producción ni demuestra multi-tenancy o
+recuperación ante fallos. No repetir el camino feliz manual; las siguientes
+fases deben implementar y comprobar esas garantías:
+
+- Fase 2: límites de aplicación y aislamiento entre locales.
+- Fase 3: portal y configuración del propietario.
+- Fase 4: OAuth web y calendarios por trabajador.
+- Fases 5 y 7: procesamiento durable, reintentos, recuperación y retención.
+- Fase 9: carga, observabilidad, soporte y gates de lanzamiento.
 
 ### Fase 2 — Límites de aplicación y contexto multi-local
 
@@ -1612,6 +1642,94 @@ sesión no ejecutó comandos ni cambió la integración del Worker.
   conserva el calendario (recomendado) o lo elimina definitivamente en Google
   Calendar con advertencia de irreversibilidad; preservar referencias
   históricas sin cascadas destructivas.
+- **Estrategia de minimización de costos y producto (acordada 15/12/2026):**
+  - **Infraestructura confirmada:** mantenerse en **Cloudflare Workers Paid
+    (USD 5/mes) + D1 + Queues** y aprovechar al máximo **Google Calendar**
+    (cuota gratuita de 1 M req/día; scopes *sensitive* sin auditoría CASA).
+    Cambiar de alojamiento no reduce costos porque >90 % del gasto variable
+    proviene de Meta. Optimizar `business-directory-store.ts` para buscar por
+    índice (`routing_code`) en vez de escanear todos los locales activos.
+  - **WhatsApp Flow-First (clave de rentabilidad, 100 % dentro de WhatsApp):**
+    el camino principal de reserva/consulta/cancelación debe construirse sobre
+    **WhatsApp Flows** (las pantallas y el data exchange endpoint no tienen
+    cobro de Meta, comprimiendo la cita a ~2 mensajes Meta frente a 8–10 en
+    texto), conservando texto compacto como respaldo.
+  - **Palancas adicionales para reducir factura de Meta (tarifa Colombia
+    ene/2027 ≈ USD 0,0020 / COP 7,60 por mensaje tras los 1.000 gratis/mes del
+    número central):**
+    1. En el plan económico, usar las notificaciones push gratuitas de
+       **Google Calendar** como aviso al propietario/barbero; reservar el aviso
+       extra por WhatsApp al dueño para planes superiores.
+    2. Usar **reacciones con emoji** (gratuitas en Meta) para cortesías/acuses
+       («Gracias», «Listo») en vez de responder con otro mensaje de texto pago.
+    3. No enviar mensaje automático de despedida por WhatsApp ante abandonos a
+       los 10 min; cerrar y limpiar el borrador silenciosamente en D1.
+    4. Fijar topes mensuales de citas/mensajes por plan (nunca ilimitado en el
+       número central) con paquetes de recarga.
+  - **Ruta a mediano plazo (costo Meta = COP 0):** tramitar **Meta Tech
+    Provider** para habilitar **Embedded Signup + WhatsApp Coexistence**
+    (número propio de cada negocio, donde cada barbería recibe sus propios
+    1.000 mensajes de servicio gratis/mes y asume sus excedentes, reutilizando
+    el mismo Worker, D1, Flows y núcleo).
+  - **Ideas futuras post-MVP (no implementar aún):** (a) lectura/verificación
+    de pagos electrónicos para el plan básico (definir alcance, seguridad y
+    privacidad antes de diseñar); (b) plan superior de agendamiento por llamada
+    telefónica con IA generativa económica (p. ej. Gemini Flash) como canal
+    separado, manteniendo el núcleo conversacional NLP de WhatsApp libre de IA
+    generativa conforme a `AGENTS.md`.
+- **Preparación oficial Meta BSUID — identidad de doble clave opcional (acordada 18/12/2026):**
+  - **Principio de diseño acordado por el PO (forma oficial de Meta):**
+    soportar **teléfono y BSUID como claves alternativas o enlazables**, de modo
+    que un registro/cliente pueda vivir con **solo teléfono**, **solo BSUID** o
+    **ambos vinculados**, sin obligar nunca a tener los dos simultáneamente.
+  - **Contrato oficial Meta verificado:**
+    - Webhook entrante (`field: "messages"`): extraer `messages[].from_user_id`,
+      `contacts[].user_id`, `contacts[].parent_user_id`,
+      `contacts[].profile.username` y `messages[].from` / `contacts[].wa_id`
+      (que pueden venir omitidos). Validar formato numérico (`^\+?\d{7,15}$`)
+      antes de poblar `phoneNumber`.
+    - Salida `POST /{version}/{phone-number-id}/messages`: usar
+      `"recipient": "<BSUID>"` (sin `"to"`) cuando se responde por BSUID, y
+      `"to": "<numero>"` (sin `"recipient"`) cuando se responde por teléfono
+      (si ambos aparecen, Meta prioriza `"to"`). Confirmar que
+      `WHATSAPP_GRAPH_API_VERSION` soporta `"recipient"` y registrar solo
+      `error.code`/`error_subcode` sanitizados en fallos HTTP.
+  - **Paso inmediato en `spikes/cloudflare-viability/` (sin romper `TEST_SENDER_ID`):**
+    1. Crear helper único `sender-identity.ts` (`isBusinessScopedUserId`
+       `^[A-Z]{2}\.[A-Za-z0-9_-]{1,128}$`, `isNumericPhone` `^\+?\d{7,15}$`,
+       destinatario discriminado `WhatsAppRecipient`), eliminando la regex
+       duplicada en `webhook-events.ts` y `whatsapp-cloud-api.ts`.
+    2. Ampliar `parseWebhookEvents` (`webhook-events.ts`) para leer
+       `change.value.contacts[]` y exponer `bsuid`, `parentBsuid`, `username`
+       (sin `@`), `phoneNumber` (opcional, validado), `senderId`
+       (`bsuid ?? phoneNumber`) y `senderKind` (`'bsuid' | 'phone'`).
+       Conservar `matchesTestSender` compatible con `TEST_SENDER_ID` en
+       teléfono o BSUID.
+    3. Habilitar respuesta al ping automático `@meta.bsuid.pinger` en `index.ts`
+       detrás de una variable explícita (ej. `ENABLE_BSUID_PINGER_ECHO=true`):
+       cuando llegue un mensaje sin teléfono con
+       `username === 'meta.bsuid.pinger'` y `senderKind === 'bsuid'`, responder
+       por Graph API con `"recipient": "<BSUID>"` sin tocar Google Calendar ni
+       abrir el bot al público general.
+    4. Cubrir en `tests/cloudflare-spike/`: payload real sin `from`/`wa_id`
+       (`@meta.bsuid.pinger`), payload saliente con `"recipient"` vs `"to"` y
+       regresión de `TEST_SENDER_ID`.
+  - **Diseño durable de doble clave para producción (Fases 2, 5 y 6):**
+    1. Tabla `customer_identities` en D1 con `customer_key TEXT PRIMARY KEY`
+       (clave interna estable) y dos claves opcionales únicas
+       (`bsuid TEXT UNIQUE`, `parent_bsuid TEXT`, `phone_key TEXT UNIQUE`
+       seudonimizada/HMAC) con restricción
+       `CHECK (bsuid IS NOT NULL OR phone_key IS NOT NULL)`:
+       - Si llega solo teléfono → vive con `phone_key` y `bsuid = NULL`.
+       - Si llega solo BSUID → vive con `bsuid` y `phone_key = NULL`.
+       - Si llegan ambos (en el webhook o al capturar teléfono) → se vinculan
+         al mismo `customer_key` para conservar citas activas, cancelaciones y
+         límite de 3 citas/día.
+    2. Manejar el webhook de sistema `user_id_update` (`previous_user_id` →
+       `user_id`) para actualizar el BSUID sin fragmentar el historial.
+    3. En Fase 6, coordinar con el Núcleo la solicitud/validación de
+       `customerPhone` cuando un cliente BSUID sin teléfono vaya a confirmar
+       una cita, manteniendo `contactId` intacto.
 
 ### Decisiones y dependencias pendientes
 
@@ -1656,30 +1774,30 @@ sesión no ejecutó comandos ni cambió la integración del Worker.
    y revalidarlo antes del piloto en Fase 9. El modelo vigente cobra por cada
    mensaje de empresa entregado, según categoría y mercado del número receptor,
    no por una conversación de 24 horas. La tarifa oficial COP vigente desde el
-   1/oct/2026 lista utilidad en **COP 2,9455** por mensaje y marketing en
-   **COP 46,0227**; el nivel gratuito de 1.000 mensajes mensuales cubre
-   únicamente mensajes de servicio por número de WhatsApp Business; para el
-   Intermediario es un fondo compartido del número central de Seresta, no un
-   cupo por local. No aplica a plantillas de utilidad iniciadas por Seresta.
-   Una notificación diaria al propietario, si Meta la acepta como plantilla de
-   utilidad, costaría aproximadamente **COP 88,37 por 30 días** o
-   **COP 91,31 por 31 días**, si se entrega una al día. Requiere consentimiento
-   y plantilla aprobada cuando aplique; el contenido determina la categoría y
-   una promoción puede ser marketing. Revalidar la
+   1/oct/2026 lista servicio/utilidad en **USD 0,0008 (COP 2,9455)** por
+   mensaje y marketing en **USD 0,0125 (COP 46,0227)**; además, Meta anunció
+   una subida para Colombia desde el **1/ene/2027** a **~USD 0,0020 (≈ COP
+   7,60)** en mensajes de servicio y utilidad. El nivel gratuito de 1.000
+   mensajes mensuales cubre únicamente mensajes de servicio **por número de
+   teléfono** (en Intermediario es un fondo compartido del número central, no
+   un cupo por local; no aplica a plantillas de utilidad). Las **reacciones con
+   emoji son gratuitas**. Conviene usar notificaciones push gratuitas de
+   **Google Calendar** por defecto en el plan básico y reservar el aviso por
+   WhatsApp al propietario como mejora de planes superiores (con consentimiento
+   y plantilla aprobada cuando aplique). Revalidar la
    [tarifa oficial](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)
-   y la clasificación al lanzar (Meta actualiza precios por trimestre). El MVP
-   incluye confirmación al cliente y aviso al propietario por cada reserva;
-   solicitar consentimiento para notificaciones y contemplar plantillas cuando
-   el propietario no tenga una ventana abierta. No enviar avisos directos a
-   cada trabajador en esta fase.
-5. **WhatsApp Flows:** opcional; evaluar un prototipo en Fase 7 después de
-   validar el camino completo por texto. Para un prototipo, usar Flow CTA en una
-   conversación iniciada por el cliente. Confirmar con pruebas que el endpoint
-   consulta disponibilidad real del Calendar y reservas locales, revalida el
-   horario al enviar y devuelve un error/alternativa clara si dejó de estar
-   disponible. Revisar la fecha/calendario y navegación accesible, cifrado,
-   versiones y renderizado en dispositivo. El Flow debe delegar al servicio de
-   reservas común; no implementar lógica propia de agenda dentro del Flow.
+   y la clasificación al lanzar (Meta actualiza precios por trimestre). No
+   enviar avisos directos a cada trabajador en esta fase.
+5. **WhatsApp Flows:** **prioritario para la rentabilidad del MVP** (acuerdo del
+   15/12/2026), manteniendo el camino por texto compacto como respaldo. Usar
+   Flow CTA en una conversación iniciada por el cliente para mantener el flujo
+   100 % dentro de WhatsApp y reducir ~75 % del gasto en mensajes de Meta.
+   Confirmar con pruebas que el endpoint consulta disponibilidad real del
+   Calendar y reservas locales, revalida el horario al enviar y devuelve un
+   error/alternativa clara si dejó de estar disponible. Revisar la
+   fecha/calendario y navegación accesible, cifrado, versiones y renderizado en
+   dispositivo. El Flow debe delegar al servicio de reservas común; no
+   implementar lógica propia de agenda dentro del Flow.
 6. **Límite global y borrado:** en Fase 9 revisar privacidad/retención de la
    política acordada: ante una solicitud de borrado, conservar solo
    el contador seudonimizado hasta el fin del día de negocio para no reiniciar
@@ -1695,11 +1813,15 @@ sesión no ejecutó comandos ni cambió la integración del Worker.
    privacidad qué ocurre con la información de una cita que permanece en el
    Calendar del propietario cuando el cliente pide borrar sus datos de Seresta.
 9. **Suscripción:** en Fase 8 se definirán prueba gratuita, niveles, límites
-   por cantidad de trabajadores/barberos, precios, cargos incluidos, método de
-   cobro y proveedor. Se propone que el número de barberos varíe por plan.
-   Modelar los mensajes facturables por cita con un escenario preliminar de
-   aproximadamente COP 2.000/barbero/mes a 20–22 citas diarias, sin multiplicar
-   por barbero el cupo gratuito de servicio del número central.
+   por cantidad de trabajadores/barberos, topes mensuales de citas/mensajes,
+   precios, cargos incluidos, método de cobro y proveedor. Acordado el
+   15/12/2026: **nunca ofrecer citas/mensajes ilimitados** en el número central;
+   modelar los planes bajo arquitectura **WhatsApp Flow-First** y tarifa Meta
+   2027 (referencia orientativa de partida: Plan Inicio desde ~COP 29.900/mes
+   para hasta 2 barberos y ~400 citas/mes con aviso por Google Calendar, más
+   paquetes de recarga; sujeto a validación final en Fase 8). A mediano plazo,
+   tramitar **Meta Tech Provider** (Embedded Signup + Coexistence) para que cada
+   negocio use sus propios 1.000 mensajes gratis/mes y asuma sus excedentes.
 10. **Acceso de trabajadores:** el propietario administra o comparte permisos
     desde Google; el portal MVP tendrá solo rol de propietario. Roles de
     secretaria/administrador quedan fuera del alcance inicial.

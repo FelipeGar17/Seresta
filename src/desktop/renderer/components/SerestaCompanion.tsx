@@ -5,8 +5,8 @@ import {
   IconSparkles,
 } from '@tabler/icons-preact';
 import { useEffect, useState } from 'preact/hooks';
-import { mascotAssetPath } from '../status-copy.js';
 import type { Mascot } from '../status-copy.js';
+import { SerestaDialogueCard } from './SerestaDialogueCard.js';
 import type { NavSection } from './Sidebar.js';
 
 export interface CompanionTip {
@@ -139,27 +139,15 @@ export function SerestaCompanion({ section, onStartTour }: SerestaCompanionProps
   }
 
   return (
-    <aside class="companion-card" aria-label="Consejo de Seresta">
-      <div class="companion-avatar-stage">
-        <img
-          key={`${section}-${current.mascot}-${tipIndex}`}
-          class="companion-avatar seresta-float seresta-pop"
-          src={mascotAssetPath(current.mascot)}
-          alt=""
-          aria-hidden="true"
-        />
-      </div>
-
-      <div class="companion-bubble">
-        <div class="companion-bubble-head">
-          <span class="companion-title">{current.title}</span>
-          <span class="companion-counter">
-            Consejo {(tipIndex % tips.length) + 1} de {tips.length}
-          </span>
-        </div>
-        <p class="companion-text">{current.message}</p>
-
-        <div class="companion-actions">
+    <SerestaDialogueCard
+      mascot={current.mascot}
+      poseKey={`${section}-${current.mascot}-${tipIndex}`}
+      title={current.title}
+      badge={`Consejo ${(tipIndex % tips.length) + 1} de ${tips.length}`}
+      message={current.message}
+      ariaLabel="Consejo de Seresta"
+      actions={
+        <>
           {tips.length > 1 && (
             <button
               type="button"
@@ -183,8 +171,8 @@ export function SerestaCompanion({ section, onStartTour }: SerestaCompanionProps
             <IconEyeOff size={15} aria-hidden="true" />
             Minimizar
           </button>
-        </div>
-      </div>
-    </aside>
+        </>
+      }
+    />
   );
 }

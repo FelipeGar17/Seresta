@@ -61,6 +61,8 @@ export function App() {
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
   const [firstRunDismissed, setFirstRunDismissed] = useState(false);
+  const [forceFirstRunOpen, setForceFirstRunOpen] = useState(false);
+  const [pendingDashboardTour, setPendingDashboardTour] = useState(false);
 
   const prevRuntimeState = useRef<RuntimeUiState | null>(null);
   const celebrationSeq = useRef(0);
@@ -68,7 +70,7 @@ export function App() {
   const isFirstRun = Boolean(
     businessConfig.status && (!businessConfig.status.exists || !businessConfig.status.valid),
   );
-  const showFirstRun = isFirstRun && !firstRunDismissed;
+  const showFirstRun = forceFirstRunOpen || (isFirstRun && !firstRunDismissed);
 
   const triggerCelebration = useCallback((title: string, subtitle: string) => {
     celebrationSeq.current += 1;
@@ -91,14 +93,18 @@ export function App() {
     [triggerCelebration],
   );
 
-  // En la primera apertura del programa, Seresta ofrece su recorrido rápido de bienvenida.
+  // En la primera apertura con configuración ya lista (o apenas se cierra el asistente inicial),
+  // lanzar el recorrido interactivo sobre la vista principal una vez que el asistente ya no está encima.
   useEffect(() => {
-    if (hasSeenWelcomeTour()) return;
+    if (businessConfig.loading || showFirstRun) return;
+    if (!pendingDashboardTour && hasSeenWelcomeTour()) return;
+
     const timer = window.setTimeout(() => {
+      setPendingDashboardTour(false);
       handleLaunchTour('dashboard');
-    }, 700);
+    }, 340);
     return () => window.clearTimeout(timer);
-  }, [handleLaunchTour]);
+  }, [businessConfig.loading, showFirstRun, pendingDashboardTour, handleLaunchTour]);
 
   useEffect(() => {
     if (!liveStatus) return;
@@ -147,10 +153,23 @@ export function App() {
     }
   }
 
+  const handleFirstRunDismiss = useCallback(() => {
+    setForceFirstRunOpen(false);
+    setFirstRunDismissed(true);
+    setSection('dashboard');
+    setPendingDashboardTour(true);
+  }, []);
+
   const handleFirstRunFinish = useCallback(
-    async (options: { startRuntime: boolean }) => {
+    async (options: { startRuntime: boolean; businessName: string }) => {
+      setForceFirstRunOpen(false);
       setFirstRunDismissed(true);
       setSection('dashboard');
+      setPendingDashboardTour(true);
+      triggerCelebration(
+        '¡Tu barbería quedó configurada!',
+        `Guardé los datos de ${options.businessName}. Ahora te muestro el panel principal.`,
+      );
       if (!options.startRuntime) return;
       try {
         await api.startRuntime();
@@ -158,7 +177,7 @@ export function App() {
         notify.error('No se pudo iniciar Seresta', errorMessage(error));
       }
     },
-    [],
+    [triggerCelebration],
   );
 
   const businessName =
@@ -205,6 +224,7 @@ export function App() {
             events={diagnostics.events}
             onSaveConfig={businessConfig.save}
             onNavigate={(target) => void handleQuickNavigate(target)}
+            onOpenFirstRunWizard={() => setForceFirstRunOpen(true)}
           />
         )}
 
@@ -262,7 +282,7 @@ export function App() {
           onSaveConfig={businessConfig.save}
           onReloadConfig={businessConfig.reload}
           onFinish={(options) => void handleFirstRunFinish(options)}
-          onDismiss={() => setFirstRunDismissed(true)}
+          onDismiss={handleFirstRunDismiss}
         />
       )}
 

@@ -18,7 +18,7 @@
     ]
   },
   "vars": {
-    "WHATSAPP_GRAPH_API_VERSION": "v27.0"
+    "WHATSAPP_GRAPH_API_VERSION": "v25.0"
   },
   "triggers": {
     "crons": ["17 3 * * *"]

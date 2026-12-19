@@ -56,6 +56,7 @@ export interface DashboardViewProps {
   events: DiagnosticEvent[];
   onSaveConfig(next: JsonObject): Promise<void>;
   onNavigate(target: QuickNavigateTarget): void;
+  onOpenFirstRunWizard?(): void;
 }
 
 function ToneIcon({ tone, size = 28 }: { tone: Tone; size?: number }) {
@@ -109,9 +110,13 @@ export function DashboardView(props: DashboardViewProps) {
     if (configMissingOrInvalid) {
       notify.warning(
         'Primero completa la configuración',
-        props.configStatus?.error ?? 'Revisa los datos del negocio antes de iniciar Seresta.',
+        props.configStatus?.error ?? 'Usa el asistente paso a paso antes de iniciar Seresta.',
       );
-      props.onNavigate({ section: 'config', tab: 'general' });
+      if (props.onOpenFirstRunWizard) {
+        props.onOpenFirstRunWizard();
+      } else {
+        props.onNavigate({ section: 'config', tab: 'general' });
+      }
       return;
     }
     await runBusy('start', async () => {
@@ -377,9 +382,13 @@ export function DashboardView(props: DashboardViewProps) {
                   <button
                     type="button"
                     class="btn btn-sm btn-dark"
-                    onClick={() => props.onNavigate({ section: 'config', tab: 'general' })}
+                    onClick={() =>
+                      props.onOpenFirstRunWizard
+                        ? props.onOpenFirstRunWizard()
+                        : props.onNavigate({ section: 'config', tab: 'general' })
+                    }
                   >
-                    Completar configuración
+                    Abrir asistente inicial
                   </button>
                 )}
                 {hasCalendarProblem(props.status) && (
