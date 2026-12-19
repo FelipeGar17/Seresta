@@ -1,6 +1,6 @@
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { IncomingMessageProcessor } from '../../../src/core/messaging/incoming-message-processor.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../packages/core/src/conversation/coordinator.js';
+import { IncomingMessageProcessor } from '../../../packages/core/src/messaging/incoming-message-processor.js';
 import { D1ConversationStore } from './d1-conversation-store.js';
 import { D1IncomingMessageStore } from './d1-incoming-message-store.js';
 import { D1ReservationRepository } from './d1-reservation-repository.js';
@@ -39,6 +39,7 @@ export interface Env {
   DB: D1Database;
   META_WEBHOOK_VERIFY_TOKEN: string;
   META_APP_SECRET: string;
+  ENABLE_BSUID_PINGER_ECHO?: string;
   TEST_SENDER_ID?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
@@ -191,8 +192,66 @@ const handleNotification = async (
     }
   }
 
+  const isBsuidPingerMessage = (message: (typeof events.textMessages)[number]) =>
+    message.senderKind === 'bsuid' &&
+    message.username === 'meta.bsuid.pinger' &&
+    message.phoneNumber === undefined;
+  const bsuidPingerMessages =
+    env.ENABLE_BSUID_PINGER_ECHO === 'true'
+      ? events.textMessages.filter(
+          (message) =>
+            isBsuidPingerMessage(message) &&
+            env.WHATSAPP_PHONE_NUMBER_ID !== undefined &&
+            message.phoneNumberId === env.WHATSAPP_PHONE_NUMBER_ID,
+        )
+      : [];
+
+  if (bsuidPingerMessages.length > 0) {
+    const {
+      WHATSAPP_ACCESS_TOKEN: accessToken,
+      WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
+      WHATSAPP_GRAPH_API_VERSION: graphApiVersion,
+    } = env;
+    if (!context || !accessToken || !phoneNumberId || !graphApiVersion) {
+      return jsonResponse(503, {
+        error: 'The BSUID test integration is missing required configuration.',
+      });
+    }
+
+    try {
+      const { createWhatsAppCloudTransport } = await import(
+        './whatsapp-cloud-api.js'
+      );
+      const transport = createWhatsAppCloudTransport({
+        accessToken,
+        phoneNumberId,
+        graphApiVersion,
+      });
+      context.waitUntil(
+        Promise.all(
+          bsuidPingerMessages.map((message) =>
+            transport.sendMessage(
+              message.senderId,
+              'Prueba BSUID recibida correctamente.',
+            ),
+          ),
+        ).catch((error: unknown) => {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.error(`No se pudo responder al pinger BSUID: ${detail}`);
+        }),
+      );
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(`No se pudo preparar la respuesta BSUID: ${detail}`);
+      return jsonResponse(503, {
+        error: 'The BSUID test integration could not send a reply.',
+      });
+    }
+  }
+
   const testMessages = events.textMessages.filter(
     (message) =>
+      !isBsuidPingerMessage(message) &&
       env.TEST_SENDER_ID &&
       env.WHATSAPP_PHONE_NUMBER_ID &&
       message.phoneNumberId === env.WHATSAPP_PHONE_NUMBER_ID &&

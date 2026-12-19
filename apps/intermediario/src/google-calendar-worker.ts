@@ -1,10 +1,10 @@
 import type {
   ConfiguracionNegocio,
   Reservation,
-} from '../../../src/core/types.js';
-import type { ExistingAppointment } from '../../../src/core/booking/appointment-schedule.js';
-import type { ReservationCalendar } from '../../../src/core/reservations/reservation-calendar.js';
-import { combineDateAndTime } from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/types.js';
+import type { ExistingAppointment } from '../../../packages/core/src/booking/appointment-schedule.js';
+import type { ReservationCalendar } from '../../../packages/core/src/reservations/reservation-calendar.js';
+import { combineDateAndTime } from '../../../packages/core/src/time/business-time.js';
 
 export interface GoogleCalendarWorkerCredentials {
   clientId: string;

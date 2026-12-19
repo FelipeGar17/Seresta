@@ -3,13 +3,13 @@ import type {
   ConfiguracionNegocio,
   Conversation,
   ReservationData,
-} from '../../../src/core/types.js';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
-import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
-import type { ReservationCalendar } from '../../../src/core/reservations/reservation-calendar.js';
-import { getPendingReservationFields } from '../../../src/core/conversation/reservation-progress.js';
+} from '../../../packages/core/src/types.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../../packages/core/src/conversation/memory-store.js';
+import { MemoryReservationRepository } from '../../../packages/core/src/reservations/memory-reservation-repository.js';
+import type { ReservationCalendar } from '../../../packages/core/src/reservations/reservation-calendar.js';
+import { getPendingReservationFields } from '../../../packages/core/src/conversation/reservation-progress.js';
 import { withDefaultBarber } from './barber-test-config.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');

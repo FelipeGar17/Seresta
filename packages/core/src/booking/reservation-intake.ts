@@ -3,7 +3,7 @@ import type {
   Identifier,
   ReservationData,
 } from '../types.js';
-import { assertValidatedBusinessConfig } from '../../config/load-config.js';
+import { assertValidatedBusinessConfig } from '../config/load-config.js';
 import {
   analyzeMessageWithCatalog,
   type MessageAnalysis,

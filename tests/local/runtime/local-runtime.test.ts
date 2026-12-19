@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLocalRuntime } from '../../src/runtime/local-runtime.js';
-import { CalendarAccessError } from '../../src/connectors/google-calendar/google-calendar-connector.js';
-import { openSqliteStorage } from '../../src/core/storage/sqlite-storage.js';
-import type { WhatsAppConnector } from '../../src/connectors/whatsapp/whatsapp-connector.js';
+import { createLocalRuntime } from '../../../apps/local/src/runtime/local-runtime.js';
+import { CalendarAccessError } from '../../../apps/local/src/connectors/google-calendar/google-calendar-connector.js';
+import { openSqliteStorage } from '../../../apps/local/src/storage/sqlite-storage.js';
+import type { WhatsAppConnector } from '../../../packages/core/src/messaging/whatsapp-connector.js';
 
 const business = {
   businessId: 'biz',

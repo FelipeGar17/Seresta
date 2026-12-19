@@ -4,7 +4,7 @@ import type {
   ConfiguracionNegocio,
   ServiceCatalogEntry,
 } from '../types.js';
-import { loadBusinessConfig } from '../../config/load-config.js';
+import { loadBusinessConfig } from '../config/load-config.js';
 import {
   analyzeMessage,
   analyzeMessageWithCatalog,

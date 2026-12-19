@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeMessageWithCatalog,
-} from '../../../src/core/nlp/message-analysis.js';
+} from '../../../packages/core/src/nlp/message-analysis.js';
 
 const catalog = [
   { id: 'cut', name: 'Corte de cabello', aliases: ['corte'] },

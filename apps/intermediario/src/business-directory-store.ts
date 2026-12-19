@@ -1,4 +1,4 @@
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
 import type { D1Database } from './index.js';
 import type { BusinessDirectoryEntry } from './business-resolver.js';
 

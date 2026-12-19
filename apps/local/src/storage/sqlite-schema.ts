@@ -2,11 +2,19 @@ import type Database from 'better-sqlite3';
 
 export type SqliteDatabase = InstanceType<typeof Database>;
 
-export function initializeSqliteSchema(database: SqliteDatabase): void {
-  database.exec(`
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
+const SCHEMA_VERSION = 1;
 
+function getUserVersion(database: SqliteDatabase): number {
+  const row = database.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
+  return typeof row?.user_version === 'number' ? row.user_version : 0;
+}
+
+function setUserVersion(database: SqliteDatabase, version: number): void {
+  database.exec(`PRAGMA user_version = ${version}`);
+}
+
+function applyBaseSchema(database: SqliteDatabase): void {
+  database.exec(`
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
       business_id TEXT NOT NULL,
@@ -53,4 +61,42 @@ export function initializeSqliteSchema(database: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS whatsapp_inbox_by_contact
       ON whatsapp_inbox (contact_id, sequence, status);
   `);
+}
+
+/**
+ * Aplica migraciones versionadas. Cada conexión debe activar foreign_keys (se
+ * hace aquí y también al abrir la BD). Los datos históricos se preservan.
+ */
+export function initializeSqliteSchema(database: SqliteDatabase): void {
+  database.pragma('foreign_keys = ON');
+  database.pragma('busy_timeout = 5000');
+
+  const version = getUserVersion(database);
+  if (version > SCHEMA_VERSION) {
+    throw new Error(
+      `La base de datos local (versión ${version}) es más nueva que esta versión de Seresta (soporta hasta ${SCHEMA_VERSION}). Actualiza Seresta antes de continuar.`,
+    );
+  }
+
+  if (version === SCHEMA_VERSION) return;
+
+  const migrate = database.transaction(() => {
+    let current = getUserVersion(database);
+
+    if (current === 0) {
+      applyBaseSchema(database);
+      current = 1;
+      setUserVersion(database, current);
+    }
+
+    // Futuras migraciones: if (current === 1) { ... current = 2; setUserVersion(...) }
+
+    if (current !== SCHEMA_VERSION) {
+      throw new Error(
+        `No se pudo migrar la base de datos local de la versión ${version} a ${SCHEMA_VERSION}.`,
+      );
+    }
+  });
+
+  migrate();
 }

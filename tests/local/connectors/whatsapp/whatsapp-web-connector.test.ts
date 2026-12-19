@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getTextMessageBody,
   getWhatsAppMessageId,
-} from '../../../src/connectors/whatsapp/whatsapp-web-connector.js';
+} from '../../../../apps/local/src/connectors/whatsapp/whatsapp-web-connector.js';
 
 describe('getTextMessageBody', () => {
   it.each([undefined, null, 42, {}, '   '])(

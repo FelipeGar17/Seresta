@@ -1,14 +1,14 @@
-import type { Identifier } from '../types.js';
+import type { Identifier } from '../../../../packages/core/src/types.js';
 import {
   initializeSqliteSchema,
   type SqliteDatabase,
-} from '../storage/sqlite-schema.js';
+} from './sqlite-schema.js';
 import type {
   IncomingMessageRecord,
   IncomingMessageInput,
   IncomingMessageStatus,
   IncomingMessageStore,
-} from './incoming-message-store.js';
+} from '../../../../packages/core/src/messaging/incoming-message-store.js';
 
 interface IncomingMessageRow {
   message_id: string;

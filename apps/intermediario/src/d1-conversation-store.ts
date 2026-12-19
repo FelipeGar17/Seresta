@@ -3,8 +3,8 @@ import type {
   ConversationMessage,
   Identifier,
   ReservationData,
-} from '../../../src/core/types.js';
-import type { ConversationStore } from '../../../src/core/conversation/store.js';
+} from '../../../packages/core/src/types.js';
+import type { ConversationStore } from '../../../packages/core/src/conversation/store.js';
 import type { D1Database } from './index.js';
 
 type SerializedConversation = Omit<

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DesktopRuntimeService } from '../../src/desktop/main/desktop-runtime-service.js';
+import { DesktopRuntimeService } from '../../../apps/local/src/desktop/main/desktop-runtime-service.js';
 
 describe('DesktopRuntimeService', () => {
   const prevSimulate = process.env.SERESTA_DESKTOP_SIMULATE;

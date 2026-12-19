@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { ConversationIntent } from '../../../src/core/types.js';
-import { detectIntent } from '../../../src/core/nlp/intent-detector.js';
-import { normalizeIntent } from '../../../src/core/nlp/normalize.js';
+import type { ConversationIntent } from '../../../packages/core/src/types.js';
+import { detectIntent } from '../../../packages/core/src/nlp/intent-detector.js';
+import { normalizeIntent } from '../../../packages/core/src/nlp/normalize.js';
 import {
   intentNegations,
   intentSynonyms,
-} from '../../../src/core/nlp/synonyms.js';
+} from '../../../packages/core/src/nlp/synonyms.js';
 
 describe('integridad de synonyms.ts', () => {
   it('cada regla de negación corresponde a una regla de sinónimos', () => {

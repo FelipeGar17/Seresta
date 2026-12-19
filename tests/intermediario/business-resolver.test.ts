@@ -4,8 +4,8 @@ import {
   rememberConfirmedBusiness,
   resolveBusiness,
   type BusinessDirectoryEntry,
-} from '../../spikes/cloudflare-viability/src/business-resolver.js';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
+} from '../../apps/intermediario/src/business-resolver.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
 
 const makeBusiness = (businessId: string, name: string) =>
   parseBusinessConfig({

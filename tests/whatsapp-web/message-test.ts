@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-terminal';
 import whatsapp from 'whatsapp-web.js';
-import { extractPhoneFromContactId } from '../../src/core/messaging/whatsapp-contact.js';
+import { extractPhoneFromContactId } from '../../packages/core/src/messaging/whatsapp-contact.js';
 
 const { Client, LocalAuth } = whatsapp;
 let whatsappReadyAt: Date | undefined;

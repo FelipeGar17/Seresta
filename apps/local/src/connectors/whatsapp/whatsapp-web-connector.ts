@@ -1,9 +1,9 @@
 import qrcode from 'qrcode-terminal';
 import whatsapp from 'whatsapp-web.js';
-import { isMessageReceivedAfterReady } from '../../core/messaging/incoming-message-policy.js';
-import { extractPhoneFromContactId } from '../../core/messaging/whatsapp-contact.js';
-import type { ReceivedWhatsAppMessage } from '../../core/messaging/incoming-message-processor.js';
-import type { WhatsAppConnector } from './whatsapp-connector.js';
+import { isMessageReceivedAfterReady } from '../../../../../packages/core/src/messaging/incoming-message-policy.js';
+import { extractPhoneFromContactId } from '../../../../../packages/core/src/messaging/whatsapp-contact.js';
+import type { ReceivedWhatsAppMessage } from '../../../../../packages/core/src/messaging/incoming-message-processor.js';
+import type { WhatsAppConnector } from '../../../../../packages/core/src/messaging/whatsapp-connector.js';
 
 const { Client, LocalAuth } = whatsapp;
 

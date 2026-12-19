@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseRelativeDate,
   matchDatePhrase,
-} from '../../../src/core/nlp/date-parser.js';
+} from '../../../packages/core/src/nlp/date-parser.js';
 
 // 2026-10-14 en America/Bogota (miércoles).
 const now = new Date('2026-10-15T02:00:00.000Z');

@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type {
   ConfiguracionNegocio,
   Service,
-} from '../../../src/core/types.js';
+} from '../../../packages/core/src/types.js';
 import {
   ConfigurationError,
   parseBusinessConfig,
-} from '../../../src/config/load-config.js';
-import { validateService } from '../../../src/core/booking/service-validator.js';
-import { analyzeReservationMessage } from '../../../src/core/booking/reservation-intake.js';
+} from '../../../packages/core/src/config/load-config.js';
+import { validateService } from '../../../packages/core/src/booking/service-validator.js';
+import { analyzeReservationMessage } from '../../../packages/core/src/booking/reservation-intake.js';
 
 const externalConfig = {
   businessId: 'business-1',

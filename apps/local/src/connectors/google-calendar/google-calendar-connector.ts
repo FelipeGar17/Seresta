@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { google } from 'googleapis';
 import type { calendar_v3 } from 'googleapis';
-import type { ConfiguracionNegocio, Reservation } from '../../core/types.js';
-import type { ExistingAppointment } from '../../core/booking/appointment-schedule.js';
-import type { ReservationCalendar } from '../../core/reservations/reservation-calendar.js';
-import { combineDateAndTime } from '../../core/time/business-time.js';
+import type { ConfiguracionNegocio, Reservation } from '../../../../../packages/core/src/types.js';
+import type { ExistingAppointment } from '../../../../../packages/core/src/booking/appointment-schedule.js';
+import type { ReservationCalendar } from '../../../../../packages/core/src/reservations/reservation-calendar.js';
+import { combineDateAndTime } from '../../../../../packages/core/src/time/business-time.js';
 import {
   createAuthenticatedGoogleCalendarClient,
   resolveGoogleCalendarAuthPaths,

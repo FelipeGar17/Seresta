@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   SPELLING_RULES,
   correctSpelling,
-} from '../../../src/core/nlp/spelling-corrector.js';
-import { analyzeMessageWithCatalog } from '../../../src/core/nlp/message-analysis.js';
+} from '../../../packages/core/src/nlp/spelling-corrector.js';
+import { analyzeMessageWithCatalog } from '../../../packages/core/src/nlp/message-analysis.js';
 
 describe('correctSpelling', () => {
   it.each([

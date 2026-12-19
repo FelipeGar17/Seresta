@@ -12,15 +12,15 @@ import {
   withBarberCalendarUnlinked,
   withBarberClosure,
   withBusinessClosure,
-} from '../../src/desktop/renderer/config-model.js';
-import type { JsonObject } from '../../src/desktop/renderer/config-model.js';
+} from '../../../apps/local/src/desktop/renderer/config-model.js';
+import type { JsonObject } from '../../../apps/local/src/desktop/renderer/config-model.js';
 import {
   bannerFor,
   mascotAssetPath,
   needsCalendarReauth,
   transitionToast,
-} from '../../src/desktop/renderer/status-copy.js';
-import type { DesktopStatusSnapshot } from '../../src/desktop/shared/ipc.js';
+} from '../../../apps/local/src/desktop/renderer/status-copy.js';
+import type { DesktopStatusSnapshot } from '../../../apps/local/src/desktop/shared/ipc.js';
 
 function sampleRawConfig(): JsonObject {
   return {

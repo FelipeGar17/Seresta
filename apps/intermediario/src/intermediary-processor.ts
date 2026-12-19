@@ -1,5 +1,5 @@
-import type { ConversationTurnResult } from '../../../src/core/conversation/coordinator.js';
-import type { IncomingConversationHandler } from '../../../src/core/messaging/incoming-message-processor.js';
+import type { ConversationTurnResult } from '../../../packages/core/src/conversation/coordinator.js';
+import type { IncomingConversationHandler } from '../../../packages/core/src/messaging/incoming-message-processor.js';
 import type { RememberedBusiness } from './business-resolver.js';
 import {
   normalizeBusinessText,

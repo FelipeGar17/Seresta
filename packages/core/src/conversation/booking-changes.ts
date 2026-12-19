@@ -5,11 +5,13 @@ import type {
 } from '../types.js';
 import {
   findBarber,
+  getAvailableBarbers,
   getBusinessForBarber,
 } from '../booking/barber-policy.js';
 import { disambiguateTimeByBusinessHours } from '../booking/business-hours-validator.js';
 import type { ReservationIntake } from '../booking/reservation-intake.js';
 import { resolveAmbiguousTime } from '../nlp/entity-extractor.js';
+import { mentionsStaffRoleTerm } from './barber-selection.js';
 import type { ReservationProgressField } from './reservation-progress.js';
 
 // Interpretación de confirmaciones y cambios sobre un borrador de reserva.
@@ -50,13 +52,21 @@ export const getReservationChangeMapping = (
   acceptsIncomingData: boolean,
   expectsField: boolean,
   isNegated = false,
+  business?: ConfiguracionNegocio,
 ): ReservationChangeMapping => {
   const fields = new Set<ReservationProgressField>();
   const changing = !isNegated && CHANGE_VERB_PATTERN.test(normalized);
+  const canChangeStaff = !business || getAvailableBarbers(business).length > 1;
 
   const addFieldMentions = (allowBare: boolean): void => {
     if ((!allowBare || isNegated) && !changing) return;
 
+    if (
+      canChangeStaff &&
+      mentionsStaffRoleTerm(normalized, business)
+    ) {
+      fields.add('barberId');
+    }
     if (
       /\bfecha\b/u.test(normalized) ||
       (allowBare && /\bdia\b/u.test(normalized)) ||
@@ -101,6 +111,17 @@ export const applyReservationChanges = (
   fields: readonly ReservationProgressField[],
 ): ReservationData => {
   const updated: ReservationData = { ...current };
+
+  if (fields.includes('barberId')) {
+    if (incoming.barberId) {
+      updated.barberId = incoming.barberId;
+    } else {
+      delete updated.barberId;
+    }
+    delete updated.startsAt;
+    delete updated.endsAt;
+    delete updated.occupiedEndsAt;
+  }
 
   if (fields.includes('serviceId')) {
     if (incoming.serviceId) {
@@ -181,9 +202,9 @@ export const withClarifiedTime = (
   return requestedTime ? { ...incoming, requestedTime } : incoming;
 };
 
-// Si ya se conocen la fecha y el barbero (cuando aplica) y solo una de las dos
-// interpretaciones de `ambiguousTime` cae dentro del horario de ese día, la
-// convierte en `requestedTime` sin repreguntar.
+// Si ya se conocen la fecha y el profesional asignado (cuando aplica) y solo
+// una de las dos interpretaciones de `ambiguousTime` cae dentro del horario de
+// ese día, la convierte en `requestedTime` sin repreguntar.
 export const resolveContextualAmbiguousTime = (
   data: ReservationData,
   business: ConfiguracionNegocio,

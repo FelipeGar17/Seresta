@@ -207,36 +207,42 @@ Invariantes que no se deben romper:
 
 | Agente / Línea | Propiedad exclusiva (puede editar) | Prohibido modificar |
 |---|---|---|
-| **Núcleo Conversacional** | `src/core/` (excepto los 5 adaptadores `sqlite-*` heredados), `tests/core/`, `docs/PLAN_nucelo-conversacional.md`, `docs/nucleo-conversacional/` | `src/desktop/`, `src/runtime/`, `src/connectors/`, `spikes/`, `tests/desktop/`, `tests/runtime/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_*.md` |
-| **Seresta Local (CLI + Electron)** | `src/index.ts`, `src/runtime/`, `src/desktop/`, `src/console/`, `src/connectors/whatsapp/whatsapp-web-connector.ts`, `src/connectors/google-calendar/`, `src/core/**/sqlite-*.ts` (adaptadores heredados de Local), `scripts/`, `tests/desktop/`, `tests/runtime/`, `tests/connectors/`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`, `docs/local-desktop/` | `src/core/nlp/`, `src/core/conversation/` (salvo `sqlite-store.ts`), `spikes/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` |
-| **Seresta Intermediario (SaaS / Cloudflare)** | `spikes/cloudflare-viability/`, `tests/cloudflare-spike/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` (y futura composición `apps/intermediario/` al iniciar Fase 2) | `src/core/`, `src/desktop/`, `src/runtime/`, `src/index.ts`, `src/connectors/whatsapp/whatsapp-web-connector.ts`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md` |
-| **Zona compartida (coordinar antes de editar)** | `src/core/types.ts`, `src/config/load-config.ts`, `src/connectors/whatsapp/whatsapp-connector.ts`, `package.json`, `AGENTS.md`, `README.md` | No cambiar contratos compartidos sin coordinar y validar regresión en las líneas afectadas |
+| **Núcleo Conversacional** | `packages/core/src/` (100 % puro, sin SQLite), `tests/core/`, `docs/PLAN_nucelo-conversacional.md`, `docs/nucleo-conversacional/` | `apps/local/`, `apps/intermediario/`, `tests/local/`, `tests/intermediario/`, `docs/PLAN_TRABAJO_SERESTA_*.md` |
+| **Seresta Local (CLI + Electron)** | `apps/local/` (`index.ts`, `runtime/`, `desktop/`, `console/`, `storage/`, `connectors/`), `scripts/`, `tests/local/`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`, `docs/local-desktop/` | `packages/core/src/nlp/`, `packages/core/src/conversation/`, `apps/intermediario/`, `tests/intermediario/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` |
+| **Seresta Intermediario (SaaS / Cloudflare)** | `apps/intermediario/` (Workers, D1, Cloud API, Calendar REST, migraciones, portal futuro), `tests/intermediario/`, `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md` | `packages/core/`, `apps/local/`, `tests/local/`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md` |
+| **Zona compartida (coordinar antes de editar)** | `packages/core/src/types.ts`, `packages/core/src/config/load-config.ts`, `packages/core/src/messaging/whatsapp-connector.ts`, `package.json`, `AGENTS.md`, `README.md` | No cambiar contratos compartidos sin coordinar y validar regresión en las líneas afectadas |
 
-`tests/architecture/module-boundaries.test.ts` verifica automáticamente estas fronteras de importación dentro de `npm test`. **Etapa 2 planificada:** tras un commit estable del árbol y antes de iniciar la Fase 2 de Seresta Intermediario, separar físicamente el repositorio en `packages/core/` (100 % puro, moviendo fuera los 5 adaptadores `sqlite-*`), `apps/local/` y `apps/intermediario/`.
+**Etapa 2 completada (18/12/2026):** el repositorio quedó separado físicamente en `packages/core/` (100 % puro, sin adaptadores SQLite), `apps/local/` (con los 5 adaptadores SQLite movidos a `apps/local/src/storage/`) y `apps/intermediario/` (antes `spikes/cloudflare-viability/`). `tests/architecture/module-boundaries.test.ts` verifica automáticamente estas fronteras dentro de `npm test`. La carpeta `packages/` queda abierta para futuros paquetes compartidos (por ejemplo, `packages/brand-assets/` o `packages/ui/` al iniciar el portal de Intermediario).
 
-- `src/core/types.ts`: contratos compartidos.
-- `src/core/nlp/`: normalización, análisis, intenciones, extracción de datos,
+- `packages/core/src/types.ts`: contratos compartidos.
+- `packages/core/src/config/load-config.ts`: carga y validación de la configuración del negocio.
+- `packages/core/src/nlp/`: normalización, análisis, intenciones, extracción de datos,
   fechas y resolución de servicios. `message-analysis.ts` aplica la corrección
   ortográfica una vez y comparte el análisis con detector y extractor.
 - `date-parser.ts` reconoce fechas relativas y fechas calendario en formatos
   `día/mes[/año]` o `día de mes [de año]`; una fecha sin año usa su próxima
   ocurrencia según la zona horaria del negocio.
-- `src/core/time/business-time.ts`: única fuente de verdad para calendario,
+- `packages/core/src/time/business-time.ts`: única fuente de verdad para calendario,
   zona horaria y combinación de fecha + hora.
-- `src/core/booking/`: validación de servicio, horario, fechas, bloques y
+- `packages/core/src/booking/`: validación de servicio, horario, fechas, bloques y
   disponibilidad. Las reglas de horario viven aquí, no en el coordinador.
-- `src/core/conversation/`: `coordinator.ts` enruta; `booking-flow.ts` gestiona
+- `packages/core/src/conversation/`: `coordinator.ts` enruta; `booking-flow.ts` gestiona
   el borrador y confirmaciones; `availability-inquiry-flow.ts` gestiona las
   consultas independientes sin crear reservas; `reservation-schedule.ts`
   integra la validación; `cancellation-flow.ts` sincroniza la cancelación con
   el puerto de agenda; los módulos `*-replies.ts` presentan respuestas.
-- `src/core/reservations/` y `src/core/storage/`: repositorios y persistencia
-  SQLite. El dominio debe depender de contratos, no de WhatsApp o Calendar.
-- `src/connectors/`: adaptadores de WhatsApp Web y Google Calendar.
-- `src/index.ts`: composición del runtime productivo.
-- `src/console/coordinator-console.ts`: prueba manual local del flujo completo.
-- `tests/core/`: pruebas automáticas. `tests/whatsapp-web/`: pruebas manuales
-  aisladas de librerías externas; no importar desde `src/`.
+- `packages/core/src/reservations/` y `packages/core/src/messaging/`: contratos
+  puros y adaptadores en memoria.
+- `apps/local/src/storage/`: los 5 adaptadores SQLite de Seresta Local
+  (`sqlite-schema.ts`, `sqlite-storage.ts`, `sqlite-conversation-store.ts`,
+  `sqlite-incoming-message-store.ts`, `sqlite-reservation-repository.ts`).
+- `apps/local/src/connectors/`: adaptadores de WhatsApp Web y Google Calendar.
+- `apps/local/src/index.ts`: composición del runtime productivo Local.
+- `apps/local/src/console/coordinator-console.ts`: prueba manual local del flujo completo.
+- `apps/intermediario/`: composición Cloudflare Workers + D1 + Cloud API + Calendar REST.
+- `tests/core/`, `tests/local/`, `tests/intermediario/`, `tests/architecture/`:
+  pruebas automáticas. `tests/whatsapp-web/`: pruebas manuales aisladas de
+  librerías externas; no importar desde `packages/` ni `apps/`.
 
 Flujo base: entrada → `analyzeReservationMessage` →
 `analyzeMessage` → coordinador/flujo → validación de agenda → persistencia.

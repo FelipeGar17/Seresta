@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfiguracionNegocio, Service } from '../../../src/core/types.js';
-import { validateService } from '../../../src/core/booking/service-validator.js';
+import type { ConfiguracionNegocio, Service } from '../../../packages/core/src/types.js';
+import { validateService } from '../../../packages/core/src/booking/service-validator.js';
 
 const createService = (
   overrides: Partial<Service> = {},

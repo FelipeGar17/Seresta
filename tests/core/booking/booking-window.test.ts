@@ -5,12 +5,12 @@ import {
   isBookingDateAllowed,
   isBookingInstantAllowed,
   MAX_BOOKING_DAYS_AHEAD,
-} from '../../../src/core/booking/booking-date-policy.js';
-import { parseRelativeDate } from '../../../src/core/nlp/date-parser.js';
+} from '../../../packages/core/src/booking/booking-date-policy.js';
+import { parseRelativeDate } from '../../../packages/core/src/nlp/date-parser.js';
 import {
   combineDateAndTime,
   getBusinessDateOnly,
-} from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/time/business-time.js';
 
 // Mediodía del miércoles 2026-10-14 en America/Bogota.
 const now = new Date('2026-10-14T12:00:00.000-05:00');

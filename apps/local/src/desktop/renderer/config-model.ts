@@ -93,6 +93,9 @@ export interface BusinessFormDraft {
   timeZone: string;
   whatsappNumber: string;
   calendarId: string;
+  businessType: string;
+  staffLabelSingular: string;
+  staffLabelPlural: string;
   services: ServiceDraft[];
   businessHours: WeeklyHoursDraft;
   barbers: BarberDraft[];
@@ -199,6 +202,15 @@ export function readTimeZone(config: JsonObject | undefined): string | undefined
 
 export function readMainCalendarId(config: JsonObject | undefined): string | undefined {
   return config ? readString(config, 'calendarId') : undefined;
+}
+
+export function readBusinessType(config: JsonObject | undefined): string | undefined {
+  return config ? readString(config, 'tipoNegocio', 'businessType') : undefined;
+}
+
+export function readCustomStaffLabel(config: JsonObject | undefined): { singular: string; plural: string } {
+  if (!config) return { singular: '', plural: '' };
+  return readStaffLabelDraft(config);
 }
 
 /** Fecha calendario `YYYY-MM-DD` de hoy en la zona horaria del negocio. */
@@ -442,6 +454,15 @@ export function createEmptyBarberDraft(): BarberDraft {
   };
 }
 
+function readStaffLabelDraft(config: JsonObject): { singular: string; plural: string } {
+  const raw = config.etiquetaProfesional ?? config.staffLabel;
+  if (!isObject(raw)) return { singular: '', plural: '' };
+  return {
+    singular: readString(raw, 'singular') ?? '',
+    plural: readString(raw, 'plural') ?? '',
+  };
+}
+
 export function configToFormDraft(config: JsonObject | undefined): BusinessFormDraft {
   const systemTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota';
   if (!config) {
@@ -451,6 +472,9 @@ export function configToFormDraft(config: JsonObject | undefined): BusinessFormD
       timeZone: systemTz,
       whatsappNumber: '',
       calendarId: '',
+      businessType: 'barberia',
+      staffLabelSingular: '',
+      staffLabelPlural: '',
       services: [createEmptyServiceDraft()],
       businessHours: createEmptyWeeklyHours(true),
       barbers: [],
@@ -493,12 +517,16 @@ export function configToFormDraft(config: JsonObject | undefined): BusinessFormD
     };
   });
 
+  const staffLabel = readStaffLabelDraft(config);
   return {
     name: readString(config, 'nombre', 'name') ?? '',
     businessId: readString(config, 'businessId', 'id') ?? '',
     timeZone: readString(config, 'zonaHoraria', 'timeZone') ?? systemTz,
     whatsappNumber: readString(config, 'whatsappNumero', 'whatsappNumber') ?? '',
     calendarId: readString(config, 'calendarId') ?? '',
+    businessType: readString(config, 'tipoNegocio', 'businessType') ?? 'barberia',
+    staffLabelSingular: staffLabel.singular,
+    staffLabelPlural: staffLabel.plural,
     services,
     businessHours: parseWeeklyHoursDraft(config.horariosAtencion ?? config.businessHours, false),
     barbers,
@@ -611,6 +639,10 @@ export function formDraftToConfig(draft: BusinessFormDraft, originalRaw: JsonObj
 
   const horariosAtencion = serializeWeeklyHoursDraft(draft.businessHours);
 
+  const businessType = draft.businessType.trim() || 'barberia';
+  const staffSingular = draft.staffLabelSingular.trim();
+  const staffPlural = draft.staffLabelPlural.trim();
+
   const out: JsonObject = {
     ...(originalRaw ?? {}),
     businessId,
@@ -618,6 +650,7 @@ export function formDraftToConfig(draft: BusinessFormDraft, originalRaw: JsonObj
     zonaHoraria: draft.timeZone.trim(),
     whatsappNumero: draft.whatsappNumber.trim(),
     calendarId: draft.calendarId.trim(),
+    tipoNegocio: businessType,
     servicios,
     horariosAtencion,
   };
@@ -628,6 +661,14 @@ export function formDraftToConfig(draft: BusinessFormDraft, originalRaw: JsonObj
   delete out.services;
   delete out.businessHours;
   delete out.barbers;
+  delete out.businessType;
+  delete out.staffLabel;
+
+  if (staffSingular && staffPlural) {
+    out.etiquetaProfesional = { singular: staffSingular, plural: staffPlural };
+  } else {
+    delete out.etiquetaProfesional;
+  }
 
   if (barberos.length > 0) {
     out.barberos = barberos;

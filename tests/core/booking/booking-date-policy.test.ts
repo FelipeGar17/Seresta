@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   isBookingDateAllowed,
-} from '../../../src/core/booking/booking-date-policy.js';
+} from '../../../packages/core/src/booking/booking-date-policy.js';
 
 const dateOnly = (value: string): Date => {
   const [year, month, day] = value.split('-').map(Number);

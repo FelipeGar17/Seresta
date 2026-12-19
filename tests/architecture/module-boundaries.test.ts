@@ -16,16 +16,6 @@ const SOURCE_EXTENSIONS = new Set([
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.wrangler', 'assets']);
 
-// Adaptadores SQLite heredados de Seresta Local que aún viven dentro de
-// `src/core/` hasta completar la Etapa 2 (separación física en monorepo).
-const LEGACY_CORE_SQLITE_FILES = new Set([
-  'src/core/storage/sqlite-schema.ts',
-  'src/core/storage/sqlite-storage.ts',
-  'src/core/conversation/sqlite-store.ts',
-  'src/core/messaging/sqlite-incoming-message-store.ts',
-  'src/core/reservations/sqlite-reservation-repository.ts',
-]);
-
 const toPosix = (value: string): string => value.split(path.sep).join('/');
 
 const collectSourceFiles = (relDir: string): string[] => {
@@ -152,14 +142,13 @@ const resolveRelativeToRepo = (
 const isPackageSpecifier = (specifier: string, pkgName: string): boolean =>
   specifier === pkgName || specifier.startsWith(`${pkgName}/`);
 
-const isSqliteCorePath = (resolvedRepoPath: string): boolean =>
-  resolvedRepoPath.startsWith('src/core/') &&
-  path.posix.basename(resolvedRepoPath).startsWith('sqlite-');
-
 describe('Fronteras de arquitectura entre módulos', () => {
-  it('src/core/ no importa infraestructura externa ni capas de Local o Intermediario', () => {
-    const coreFiles = collectSourceFiles('src/core');
+  it('packages/core/src/ es 100 % puro: no importa infraestructura externa ni apps', () => {
+    const coreFiles = collectSourceFiles('packages/core/src');
+    expect(coreFiles.length).toBeGreaterThan(0);
+
     const forbiddenPackages = [
+      'better-sqlite3',
       'electron',
       'whatsapp-web.js',
       'googleapis',
@@ -168,26 +157,19 @@ describe('Fronteras de arquitectura entre módulos', () => {
       'preact',
       'notyf',
       'sweetalert2',
+      'driver.js',
     ];
-    const forbiddenInternalPrefixes = [
-      'src/desktop/',
-      'src/runtime/',
-      'src/connectors/',
-      'src/console/',
-      'src/index.',
-      'spikes/',
-    ];
+    const forbiddenInternalPrefixes = ['apps/local/', 'apps/intermediario/'];
 
     const violations: string[] = [];
 
     for (const file of coreFiles) {
       const content = readFileSync(path.join(REPO_ROOT, file), 'utf8');
-      const isLegacySqlite = LEGACY_CORE_SQLITE_FILES.has(file);
 
       for (const specifier of extractImportSpecifiers(content)) {
         if (specifier.startsWith('cloudflare:')) {
           violations.push(
-            `${file} -> "${specifier}" (dependencia de Cloudflare prohibida en src/core/)`,
+            `${file} -> "${specifier}" (dependencia de Cloudflare prohibida en packages/core/src/)`,
           );
           continue;
         }
@@ -197,14 +179,7 @@ describe('Fronteras de arquitectura entre módulos', () => {
         );
         if (matchedPkg) {
           violations.push(
-            `${file} -> "${specifier}" (paquete "${matchedPkg}" prohibido en src/core/)`,
-          );
-          continue;
-        }
-
-        if (!isLegacySqlite && isPackageSpecifier(specifier, 'better-sqlite3')) {
-          violations.push(
-            `${file} -> "${specifier}" (solo los 5 adaptadores SQLite heredados pueden importar better-sqlite3)`,
+            `${file} -> "${specifier}" (paquete "${matchedPkg}" prohibido en packages/core/src/)`,
           );
           continue;
         }
@@ -219,13 +194,6 @@ describe('Fronteras de arquitectura entre módulos', () => {
           violations.push(
             `${file} -> "${specifier}" (resuelve a "${resolved}", fuera de la frontera del núcleo)`,
           );
-          continue;
-        }
-
-        if (!isLegacySqlite && isSqliteCorePath(resolved)) {
-          violations.push(
-            `${file} -> "${specifier}" (resuelve a "${resolved}"; no añadir dependencias a adaptadores SQLite desde el núcleo)`,
-          );
         }
       }
     }
@@ -233,8 +201,10 @@ describe('Fronteras de arquitectura entre módulos', () => {
     expect(violations).toEqual([]);
   });
 
-  it('src/desktop/renderer/ mantiene aislamiento de sandbox Electron', () => {
-    const rendererFiles = collectSourceFiles('src/desktop/renderer');
+  it('apps/local/src/desktop/renderer/ mantiene aislamiento de sandbox Electron', () => {
+    const rendererFiles = collectSourceFiles('apps/local/src/desktop/renderer');
+    expect(rendererFiles.length).toBeGreaterThan(0);
+
     const forbiddenPackages = [
       'electron',
       'better-sqlite3',
@@ -242,11 +212,11 @@ describe('Fronteras de arquitectura entre módulos', () => {
       'googleapis',
     ];
     const forbiddenInternalPrefixes = [
-      'src/desktop/main/',
-      'src/runtime/',
-      'src/connectors/',
-      'src/core/storage/',
-      'spikes/',
+      'apps/local/src/desktop/main/',
+      'apps/local/src/runtime/',
+      'apps/local/src/connectors/',
+      'apps/local/src/storage/',
+      'apps/intermediario/',
     ];
 
     const violations: string[] = [];
@@ -288,14 +258,9 @@ describe('Fronteras de arquitectura entre módulos', () => {
     expect(violations).toEqual([]);
   });
 
-  it('Seresta Local no depende de Seresta Intermediario', () => {
-    const localFiles = [
-      ...collectSourceFiles('src/index.ts'),
-      ...collectSourceFiles('src/runtime'),
-      ...collectSourceFiles('src/desktop'),
-      ...collectSourceFiles('src/connectors'),
-      ...collectSourceFiles('src/console'),
-    ];
+  it('apps/local/src/ no depende de apps/intermediario/', () => {
+    const localFiles = collectSourceFiles('apps/local/src');
+    expect(localFiles.length).toBeGreaterThan(0);
 
     const violations: string[] = [];
 
@@ -310,9 +275,9 @@ describe('Fronteras de arquitectura entre módulos', () => {
         }
 
         const resolved = resolveRelativeToRepo(file, specifier);
-        if (resolved && resolved.startsWith('spikes/')) {
+        if (resolved && resolved.startsWith('apps/intermediario/')) {
           violations.push(
-            `${file} -> "${specifier}" (resuelve a "${resolved}", Seresta Local no debe importar de spikes/)`,
+            `${file} -> "${specifier}" (resuelve a "${resolved}", Seresta Local no debe importar de apps/intermediario/)`,
           );
         }
       }
@@ -321,16 +286,11 @@ describe('Fronteras de arquitectura entre módulos', () => {
     expect(violations).toEqual([]);
   });
 
-  it('Seresta Intermediario no depende de Seresta Local ni de SQLite nativo', () => {
-    const intermediaryFiles = collectSourceFiles('spikes/cloudflare-viability/src');
+  it('apps/intermediario/src/ no depende de apps/local/ ni de SQLite nativo', () => {
+    const intermediaryFiles = collectSourceFiles('apps/intermediario/src');
+    expect(intermediaryFiles.length).toBeGreaterThan(0);
+
     const forbiddenPackages = ['electron', 'whatsapp-web.js', 'better-sqlite3'];
-    const forbiddenInternalPrefixes = [
-      'src/desktop/',
-      'src/runtime/',
-      'src/connectors/',
-      'src/console/',
-      'src/index.',
-    ];
 
     const violations: string[] = [];
 
@@ -350,19 +310,9 @@ describe('Fronteras de arquitectura entre módulos', () => {
         const resolved = resolveRelativeToRepo(file, specifier);
         if (!resolved) continue;
 
-        const matchedPrefix = forbiddenInternalPrefixes.find((prefix) =>
-          resolved.startsWith(prefix),
-        );
-        if (matchedPrefix) {
+        if (resolved.startsWith('apps/local/')) {
           violations.push(
             `${file} -> "${specifier}" (resuelve a "${resolved}", acoplamiento prohibido con Seresta Local)`,
-          );
-          continue;
-        }
-
-        if (isSqliteCorePath(resolved)) {
-          violations.push(
-            `${file} -> "${specifier}" (resuelve a "${resolved}", adaptador SQLite local prohibido en Workers/D1)`,
           );
         }
       }

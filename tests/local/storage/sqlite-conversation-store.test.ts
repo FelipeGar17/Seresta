@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openSqliteStorage, type SqliteStorage } from '../../../src/core/storage/sqlite-storage.js';
-import type { Conversation } from '../../../src/core/types.js';
+import { openSqliteStorage, type SqliteStorage } from '../../../apps/local/src/storage/sqlite-storage.js';
+import type { Conversation } from '../../../packages/core/src/types.js';
 
 const openedStorages: SqliteStorage[] = [];
 const temporaryDirectories: string[] = [];

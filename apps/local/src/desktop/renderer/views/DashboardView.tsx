@@ -27,6 +27,8 @@ import {
   isBusinessClosedOn,
   readBarbers,
   readBusinessName,
+  readBusinessType,
+  readCustomStaffLabel,
   readTimeZone,
   todayInTimeZone,
   withBarberActive,
@@ -34,6 +36,7 @@ import {
   withBusinessClosure,
 } from '../config-model.js';
 import type { BarberSummary, JsonObject } from '../config-model.js';
+import { staffPluralLabel, staffSingularLabel } from '../business-profile-ui.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
 import {
   bannerFor,
@@ -92,6 +95,16 @@ export function DashboardView(props: DashboardViewProps) {
   const workingTodayCount = closedToday
     ? 0
     : activeBarbers.filter((b) => !b.closedToday).length;
+  const staffPlural = staffPluralLabel({
+    businessType: readBusinessType(props.config),
+    ...readCustomStaffLabel(props.config),
+  });
+  const staffSingular = staffSingularLabel({
+    businessType: readBusinessType(props.config),
+    ...readCustomStaffLabel(props.config),
+  });
+  const staffPluralLower = staffPlural.toLocaleLowerCase('es-CO');
+  const staffSingularLower = staffSingular.toLocaleLowerCase('es-CO');
 
   const banner = bannerFor(props.status);
   const configMissingOrInvalid = Boolean(props.configStatus && (!props.configStatus.exists || !props.configStatus.valid));
@@ -497,7 +510,7 @@ export function DashboardView(props: DashboardViewProps) {
           onClick={() => props.onNavigate({ section: 'barbers', intent: 'add-barber' })}
         >
           <IconUserPlus size={22} aria-hidden="true" />
-          <span>Agregar barbero</span>
+          <span>Agregar {staffSingularLower}</span>
         </button>
 
         <button
@@ -519,18 +532,18 @@ export function DashboardView(props: DashboardViewProps) {
         </button>
       </section>
 
-      {/* Barberos de hoy */}
+      {/* Equipo de hoy */}
       <section class="surface-card" data-tour="today-barbers" aria-labelledby="today-barbers-heading">
         <div class="surface-card-header">
           <h2 id="today-barbers-heading" class="surface-card-title">
-            Barberos de hoy
+            {staffPlural} de hoy
           </h2>
           <span class="surface-card-meta">
             {closedToday
               ? 'Negocio cerrado hoy'
               : activeBarbers.length > 0
                 ? `${workingTodayCount} de ${activeBarbers.length} atienden hoy`
-                : 'Sin barberos activos'}
+                : `Sin ${staffPluralLower} activos`}
           </span>
         </div>
 
@@ -538,15 +551,15 @@ export function DashboardView(props: DashboardViewProps) {
           <div class="empty-state">
             <p>
               {allBarbers.length === 0
-                ? 'Aún no has registrado barberos en tu equipo.'
-                : 'Todos los barberos registrados están inactivos.'}
+                ? `Aún no has registrado ${staffPluralLower} en tu equipo.`
+                : `Todos los ${staffPluralLower} registrados están inactivos.`}
             </p>
             <button
               type="button"
               class="btn btn-sm btn-primary"
               onClick={() => props.onNavigate({ section: 'barbers' })}
             >
-              Ir a Barberos
+              Ir a {staffPlural}
             </button>
           </div>
         ) : (

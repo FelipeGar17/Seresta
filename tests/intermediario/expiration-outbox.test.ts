@@ -9,14 +9,14 @@ import {
   claimFarewellForDelivery,
   handleExpirationRequest,
   runExpirationMaintenance,
-} from '../../spikes/cloudflare-viability/src/expiration-worker.js';
+} from '../../apps/intermediario/src/expiration-worker.js';
 
 const migrationPaths = [
-  '../../spikes/cloudflare-viability/migrations/0001_webhook_messages.sql',
-  '../../spikes/cloudflare-viability/migrations/0002_conversation_expirations.sql',
-  '../../spikes/cloudflare-viability/migrations/0004_conversation_message_context.sql',
-  '../../spikes/cloudflare-viability/migrations/0005_farewell_outbox_and_retention.sql',
-  '../../spikes/cloudflare-viability/migrations/0006_farewell_delivery_claims.sql',
+  '../../apps/intermediario/migrations/0001_webhook_messages.sql',
+  '../../apps/intermediario/migrations/0002_conversation_expirations.sql',
+  '../../apps/intermediario/migrations/0004_conversation_message_context.sql',
+  '../../apps/intermediario/migrations/0005_farewell_outbox_and_retention.sql',
+  '../../apps/intermediario/migrations/0006_farewell_delivery_claims.sql',
 ];
 
 const openDatabases: Database.Database[] = [];

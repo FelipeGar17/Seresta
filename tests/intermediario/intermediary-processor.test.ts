@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../src/core/conversation/memory-store.js';
-import { MemoryReservationCalendar } from '../../src/core/reservations/memory-reservation-calendar.js';
-import { MemoryReservationRepository } from '../../src/core/reservations/memory-reservation-repository.js';
-import { rememberConfirmedBusiness } from '../../spikes/cloudflare-viability/src/business-resolver.js';
-import type { BusinessDirectoryPort } from '../../spikes/cloudflare-viability/src/business-directory-store.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../packages/core/src/conversation/memory-store.js';
+import { MemoryReservationCalendar } from '../../packages/core/src/reservations/memory-reservation-calendar.js';
+import { MemoryReservationRepository } from '../../packages/core/src/reservations/memory-reservation-repository.js';
+import { rememberConfirmedBusiness } from '../../apps/intermediario/src/business-resolver.js';
+import type { BusinessDirectoryPort } from '../../apps/intermediario/src/business-directory-store.js';
 import {
   IntermediaryMessageProcessor,
   type LastBusinessMemoryPort,
-} from '../../spikes/cloudflare-viability/src/intermediary-processor.js';
+} from '../../apps/intermediario/src/intermediary-processor.js';
 import {
   BUSINESS_SELECTION_TTL_MS,
   type BusinessSelectionRecord,
   type BusinessSelectionState,
   type BusinessSelectionStorePort,
-} from '../../spikes/cloudflare-viability/src/business-selection-store.js';
-import { parseWebhookEvents } from '../../spikes/cloudflare-viability/src/webhook-events.js';
-import type { NormalizedTextMessage } from '../../spikes/cloudflare-viability/src/webhook-events.js';
+} from '../../apps/intermediario/src/business-selection-store.js';
+import { parseWebhookEvents } from '../../apps/intermediario/src/webhook-events.js';
+import type { NormalizedTextMessage } from '../../apps/intermediario/src/webhook-events.js';
 import { withDefaultBarber } from '../core/conversation/barber-test-config.js';
 
 const NOW = new Date('2026-11-17T22:15:00.000Z');
@@ -120,6 +120,7 @@ const makeMessage = (
 ): NormalizedTextMessage => ({
   messageId: id,
   senderId: 'synthetic-sender',
+  senderKind: 'phone',
   receivedAt: new Date(NOW.getTime() + minuteOffset * 60_000),
   body,
 });
@@ -175,7 +176,7 @@ describe('Intermediary synthetic processor', () => {
               value: {
                 messages: [
                   {
-                    from: 'synthetic-sender',
+                    from: '15551112222',
                     id: 'wamid.synthetic-route',
                     timestamp: String(Math.floor(NOW.getTime() / 1000)),
                     type: 'text',

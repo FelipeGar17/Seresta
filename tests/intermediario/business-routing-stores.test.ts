@@ -1,35 +1,35 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../src/core/conversation/memory-store.js';
-import { MemoryReservationCalendar } from '../../src/core/reservations/memory-reservation-calendar.js';
-import { MemoryReservationRepository } from '../../src/core/reservations/memory-reservation-repository.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../packages/core/src/conversation/memory-store.js';
+import { MemoryReservationCalendar } from '../../packages/core/src/reservations/memory-reservation-calendar.js';
+import { MemoryReservationRepository } from '../../packages/core/src/reservations/memory-reservation-repository.js';
 import {
   D1BusinessDirectoryStore,
   type BusinessConfigCodec,
-} from '../../spikes/cloudflare-viability/src/business-directory-store.js';
+} from '../../apps/intermediario/src/business-directory-store.js';
 import {
   IntermediaryMessageProcessor,
   type LastBusinessMemoryPort,
-} from '../../spikes/cloudflare-viability/src/intermediary-processor.js';
+} from '../../apps/intermediario/src/intermediary-processor.js';
 import {
   D1BusinessSelectionStore,
   type BusinessSelectionState,
-} from '../../spikes/cloudflare-viability/src/business-selection-store.js';
-import { createCustomerLookupKey } from '../../spikes/cloudflare-viability/src/last-business-store.js';
-import { runSyntheticWebhookPipeline } from '../../spikes/cloudflare-viability/src/synthetic-webhook-pipeline.js';
+} from '../../apps/intermediario/src/business-selection-store.js';
+import { createCustomerLookupKey } from '../../apps/intermediario/src/last-business-store.js';
+import { runSyntheticWebhookPipeline } from '../../apps/intermediario/src/synthetic-webhook-pipeline.js';
 import type {
   D1Database,
   D1PreparedStatement,
   D1Result,
-} from '../../spikes/cloudflare-viability/src/index.js';
+} from '../../apps/intermediario/src/index.js';
 
 const migrationPaths = [
-  '../../spikes/cloudflare-viability/migrations-webhook-staging/0001_webhook_messages.sql',
-  '../../spikes/cloudflare-viability/migrations-webhook-staging/0002_last_business_memory.sql',
-  '../../spikes/cloudflare-viability/migrations-webhook-staging/0003_business_directory_and_selection.sql',
+  '../../apps/intermediario/migrations-webhook-staging/0001_webhook_messages.sql',
+  '../../apps/intermediario/migrations-webhook-staging/0002_last_business_memory.sql',
+  '../../apps/intermediario/migrations-webhook-staging/0003_business_directory_and_selection.sql',
 ];
 
 const openDatabases: Database.Database[] = [];
@@ -138,7 +138,7 @@ const makeWebhookPayload = (messageId: string, body: string, minute: number) => 
           value: {
             messages: [
               {
-                from_user_id: 'synthetic-sender',
+                from: '15551112222',
                 id: messageId,
                 timestamp: String(
                   Math.floor(
@@ -357,7 +357,7 @@ describe('D1 business routing stores', () => {
     const customerLookupSecret =
       'synthetic-key-secret-with-at-least-thirty-two-bytes';
     const customerKey = await createCustomerLookupKey(
-      'synthetic-sender',
+      '15551112222',
       customerLookupSecret,
     );
 

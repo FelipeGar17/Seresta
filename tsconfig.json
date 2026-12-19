@@ -10,6 +10,6 @@
     "rootDir": ".",
     "resolveJsonModule": true
   },
-  "include": ["src", "tests"],
-  "exclude": ["src/desktop/renderer"]
+  "include": ["packages", "apps/local/src", "tests"],
+  "exclude": ["apps/local/src/desktop/renderer", "apps/intermediario/node_modules"]
 }

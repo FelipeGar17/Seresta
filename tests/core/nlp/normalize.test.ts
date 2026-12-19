@@ -4,7 +4,7 @@ import {
   normalizeIntent,
   normalizeText,
   splitEmojis,
-} from '../../../src/core/nlp/normalize.js';
+} from '../../../packages/core/src/nlp/normalize.js';
 
 describe('normalizeText', () => {
   it('convierte mayúsculas y tildes a un texto simple', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryReservationCalendar } from '../../../src/core/reservations/memory-reservation-calendar.js';
-import type { ConfiguracionNegocio, Reservation } from '../../../src/core/types.js';
+import { MemoryReservationCalendar } from '../../../packages/core/src/reservations/memory-reservation-calendar.js';
+import type { ConfiguracionNegocio, Reservation } from '../../../packages/core/src/types.js';
 
 const business: ConfiguracionNegocio = {
   businessId: 'business-1',

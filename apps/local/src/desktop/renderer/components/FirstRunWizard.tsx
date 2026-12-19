@@ -28,6 +28,7 @@ import {
   createEmptyBarberDraft,
   createEmptyServiceDraft,
 } from '../config-model.js';
+import { UI_BUSINESS_PROFILES, getUiBusinessProfile } from '../business-profile-ui.js';
 import type {
   BarberDraft,
   BusinessFormDraft,
@@ -202,7 +203,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     patchDraft({ services: [...draft.services, createEmptyServiceDraft()] });
   }
 
-  function applyServicePreset(preset: ServicePreset): void {
+  function applyServicePreset(preset: { name: string; durationMinutes: number; price: number }): void {
     const alreadyExists = draft.services.some(
       (srv) => srv.name.trim().toLowerCase() === preset.name.toLowerCase(),
     );
@@ -407,17 +408,74 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
 
   function renderStepBody() {
     switch (stage) {
-      case 'business':
+      case 'business': {
+        const profile = getUiBusinessProfile(draft.businessType);
+        const showCustomLabel = draft.businessType === 'otro';
         return (
           <div class="editor-stack">
             <div class="surface-card">
               <div class="surface-card-body form-grid-2">
+                <label class="field field-full">
+                  <span class="field-label">Tipo de negocio *</span>
+                  <select
+                    class="input"
+                    value={draft.businessType}
+                    onChange={(e) => {
+                      const nextType = e.currentTarget.value;
+                      const next = getUiBusinessProfile(nextType);
+                      const patch: Partial<BusinessFormDraft> = { businessType: nextType };
+                      // Si los servicios siguen siendo los sugeridos por defecto, precargar los del nuevo rubro.
+                      const currentNames = new Set(draft.services.map((s) => s.name.trim().toLowerCase()).filter(Boolean));
+                      const profileNames = new Set(getUiBusinessProfile(draft.businessType).suggestedServices.map((s) => s.name.toLowerCase()));
+                      const looksDefault = currentNames.size === 0 || [...currentNames].every((n) => profileNames.has(n));
+                      if (looksDefault) {
+                        patch.services = next.suggestedServices.map((s) => ({ ...createEmptyServiceDraft(), name: s.name, durationMinutes: s.durationMinutes, price: s.price }));
+                      }
+                      if (nextType !== 'otro') {
+                        patch.staffLabelSingular = '';
+                        patch.staffLabelPlural = '';
+                      }
+                      patchDraft(patch);
+                    }}
+                  >
+                    {UI_BUSINESS_PROFILES.map((option) => (
+                      <option key={option.type} value={option.type}>{option.displayName}</option>
+                    ))}
+                  </select>
+                  <span class="field-hint">Esto adapta los servicios sugeridos y el nombre del equipo en la app.</span>
+                </label>
+
+                {showCustomLabel && (
+                  <>
+                    <label class="field">
+                      <span class="field-label">¿Cómo llamas a quien atiende? (singular) *</span>
+                      <input
+                        type="text"
+                        class="input"
+                        placeholder="Ej: terapeuta"
+                        value={draft.staffLabelSingular}
+                        onInput={(e) => patchDraft({ staffLabelSingular: e.currentTarget.value })}
+                      />
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Plural *</span>
+                      <input
+                        type="text"
+                        class="input"
+                        placeholder="Ej: terapeutas"
+                        value={draft.staffLabelPlural}
+                        onInput={(e) => patchDraft({ staffLabelPlural: e.currentTarget.value })}
+                      />
+                    </label>
+                  </>
+                )}
+
                 <label class="field">
-                  <span class="field-label">Nombre de tu barbería o peluquería *</span>
+                  <span class="field-label">Nombre de tu negocio *</span>
                   <input
                     type="text"
                     class="input"
-                    placeholder="Ej: Barbería El Corte"
+                    placeholder={draft.businessType === 'barberia' ? 'Ej: Barbería El Corte' : `Ej: ${profile.displayName} Centro`}
                     value={draft.name}
                     onInput={(e) => patchDraft({ name: e.currentTarget.value })}
                   />
@@ -457,7 +515,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                     ))}
                   </select>
                   <span class="field-hint">
-                    La detecté automáticamente de tu computador para calcular bien «hoy» y «mañana».
+                    La detecté automáticamente de tu computador para calcular bien “hoy” y “mañana”.
                   </span>
                 </label>
               </div>
@@ -480,26 +538,28 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
             </details>
           </div>
         );
-
-      case 'services':
+      }
+      case 'services': {
+        const profile = getUiBusinessProfile(draft.businessType);
+        const presets = profile.suggestedServices;
         return (
           <div class="editor-stack">
             <div class="surface-card">
               <div class="surface-card-body editor-stack">
                 <div>
-                  <span class="field-label">Agregar servicios típicos con un clic</span>
+                  <span class="field-label">Agregar servicios sugeridos para {profile.displayName.toLowerCase()}</span>
                   <p class="field-hint">
                     Toca cualquiera para sumarlo a tu catálogo y luego ajusta su precio o duración si quieres:
                   </p>
                 </div>
                 <div class="chip-selector">
-                  {QUICK_SERVICE_PRESETS.map((preset) => {
+                  {presets.map((preset) => {
                     const added = draft.services.some(
                       (s) => s.name.trim().toLowerCase() === preset.name.toLowerCase(),
                     );
                     return (
                       <button
-                        key={preset.name}
+                        key={preset.id}
                         type="button"
                         class={`chip-option ${added ? 'is-selected' : ''}`}
                         onClick={() => applyServicePreset(preset)}
@@ -584,6 +644,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
             </div>
           </div>
         );
+      }
 
       case 'hours':
         return (

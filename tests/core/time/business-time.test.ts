@@ -13,7 +13,7 @@ import {
   getWeekdayOfDateOnly,
   parseTimeToMinutes,
   toUtcDateOnly,
-} from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/time/business-time.js';
 
 const dateOnly = (value: string): Date => {
   const [year, month, day] = value.split('-').map(Number);

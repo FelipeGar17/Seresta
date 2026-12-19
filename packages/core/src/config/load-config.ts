@@ -2,20 +2,26 @@ import { readFileSync } from 'node:fs';
 import type {
   BookingPolicy,
   BusinessClosure,
+  BusinessType,
   ConfiguracionNegocio,
   Service,
+  StaffLabel,
   Weekday,
   WeeklyBusinessHours,
-} from '../core/types.js';
+} from '../types.js';
+import {
+  BUSINESS_TYPES,
+  normalizeBusinessType,
+} from './business-profiles.js';
 import {
   parseTimeToMinutes,
   WEEKDAY_ORDER,
-} from '../core/time/business-time.js';
-import { normalizeIntent } from '../core/nlp/normalize.js';
+} from '../time/business-time.js';
+import { normalizeIntent } from '../nlp/normalize.js';
 import {
   DEFAULT_APPOINTMENT_INTERVAL_MINUTES,
   isValidAppointmentInterval,
-} from '../core/booking/appointment-schedule.js';
+} from '../booking/appointment-schedule.js';
 
 declare const validatedConfigurationBrand: unique symbol;
 
@@ -65,9 +71,18 @@ export interface ExternalBarberConfig {
   cierres?: ExternalClosureConfig[];
 }
 
+export interface ExternalStaffLabelConfig {
+  singular: string;
+  plural: string;
+}
+
 export interface ExternalBusinessConfig {
   businessId: string;
   nombre: string;
+  tipoNegocio?: string;
+  businessType?: BusinessType;
+  etiquetaProfesional?: ExternalStaffLabelConfig;
+  staffLabel?: ExternalStaffLabelConfig;
   zonaHoraria: string;
   whatsappNumero: string;
   calendarId: string;
@@ -82,6 +97,8 @@ export interface ExternalBusinessConfig {
   // `politicaReservas`.
   intervaloAgendaMinutos?: number;
   barberos?: ExternalBarberConfig[];
+  profesionales?: ExternalBarberConfig[];
+  equipo?: ExternalBarberConfig[];
 }
 
 export class ConfigurationError extends Error {
@@ -358,16 +375,112 @@ const parseServiceIds = (value: unknown, field: string, serviceIds: Set<string>)
   });
 };
 
+const parseBusinessType = (
+  input: Record<string, unknown>,
+): BusinessType | undefined => {
+  const rawEs = input.tipoNegocio;
+  const rawEn = input.businessType;
+  if (rawEs === undefined && rawEn === undefined) return undefined;
+
+  const parseSingle = (value: unknown, field: string): BusinessType => {
+    const raw = requiredString(value, field);
+    const resolved = normalizeBusinessType(raw);
+    if (!resolved) {
+      throw new ConfigurationError(
+        field,
+        `tipo de negocio desconocido "${raw}"; valores permitidos: ${BUSINESS_TYPES.join(', ')}`,
+      );
+    }
+    return resolved;
+  };
+
+  const esType =
+    rawEs === undefined ? undefined : parseSingle(rawEs, 'tipoNegocio');
+  const enType =
+    rawEn === undefined ? undefined : parseSingle(rawEn, 'businessType');
+
+  if (esType !== undefined && enType !== undefined && esType !== enType) {
+    throw new ConfigurationError(
+      'tipoNegocio',
+      'no puede diferir de businessType',
+    );
+  }
+
+  return esType ?? enType;
+};
+
+const parseStaffLabel = (
+  input: Record<string, unknown>,
+): StaffLabel | undefined => {
+  const rawEs = input.etiquetaProfesional;
+  const rawEn = input.staffLabel;
+  if (rawEs === undefined && rawEn === undefined) return undefined;
+
+  const parseSingle = (value: unknown, field: string): StaffLabel => {
+    if (!isRecord(value)) {
+      throw new ConfigurationError(
+        field,
+        'debe ser un objeto con "singular" y "plural"',
+      );
+    }
+    return {
+      singular: requiredString(value.singular, `${field}.singular`),
+      plural: requiredString(value.plural, `${field}.plural`),
+    };
+  };
+
+  const esLabel =
+    rawEs === undefined
+      ? undefined
+      : parseSingle(rawEs, 'etiquetaProfesional');
+  const enLabel =
+    rawEn === undefined ? undefined : parseSingle(rawEn, 'staffLabel');
+
+  if (
+    esLabel !== undefined &&
+    enLabel !== undefined &&
+    (esLabel.singular !== enLabel.singular || esLabel.plural !== enLabel.plural)
+  ) {
+    throw new ConfigurationError(
+      'etiquetaProfesional',
+      'no puede diferir de staffLabel',
+    );
+  }
+
+  return esLabel ?? enLabel;
+};
+
+const resolveStaffCollection = (
+  input: Record<string, unknown>,
+): { value: unknown; fieldName: string } => {
+  const candidates = [
+    ['barberos', input.barberos],
+    ['profesionales', input.profesionales],
+    ['equipo', input.equipo],
+  ] as const;
+  const defined = candidates.filter(([, entry]) => entry !== undefined);
+  if (defined.length > 1) {
+    throw new ConfigurationError(
+      defined[1][0],
+      `no se puede definir simultáneamente con "${defined[0][0]}"; usa una sola lista de profesionales`,
+    );
+  }
+  return defined[0]
+    ? { value: defined[0][1], fieldName: defined[0][0] }
+    : { value: undefined, fieldName: 'barberos' };
+};
+
 const parseBarbers = (
   value: unknown,
   serviceIds: Set<string>,
+  rootField = 'barberos',
 ): ConfiguracionNegocio['barbers'] => {
   if (value === undefined) return undefined;
-  const items = requiredArray(value, 'barberos');
+  const items = requiredArray(value, rootField);
   const ids = new Set<string>();
 
   return items.map((entry, index) => {
-    const field = `barberos[${index}]`;
+    const field = `${rootField}[${index}]`;
     if (!isRecord(entry)) {
       throw new ConfigurationError(field, 'debe ser un objeto');
     }
@@ -500,6 +613,8 @@ export function parseBusinessConfig(
 
   const businessId = requiredString(input.businessId, 'businessId');
   const name = requiredString(input.nombre, 'nombre');
+  const businessType = parseBusinessType(input);
+  const staffLabel = parseStaffLabel(input);
   const timezone = requiredString(input.zonaHoraria, 'zonaHoraria');
   validateTimeZone(timezone);
   const whatsappNumber = requiredString(input.whatsappNumero, 'whatsappNumero');
@@ -521,7 +636,12 @@ export function parseBusinessConfig(
     input.intervaloAgendaMinutos,
   );
   const serviceIdSet = new Set(services.map((s) => s.id));
-  const barbers = parseBarbers(input.barberos, serviceIdSet);
+  const staffCollection = resolveStaffCollection(input);
+  const barbers = parseBarbers(
+    staffCollection.value,
+    serviceIdSet,
+    staffCollection.fieldName,
+  );
 
   const rawCalendarId = input.calendarId;
   let googleCalendarId =
@@ -543,6 +663,8 @@ export function parseBusinessConfig(
   const config: ConfiguracionNegocio = {
     businessId,
     name,
+    ...(businessType ? { businessType } : {}),
+    ...(staffLabel ? { staffLabel } : {}),
     timezone,
     whatsappNumber,
     googleCalendarId,

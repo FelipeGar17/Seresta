@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { ServiceCatalogEntry } from '../../../src/core/types.js';
+import type { ServiceCatalogEntry } from '../../../packages/core/src/types.js';
 import {
   extractBareCustomerName,
   extractEntities,
-} from '../../../src/core/nlp/entity-extractor.js';
+} from '../../../packages/core/src/nlp/entity-extractor.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');
 

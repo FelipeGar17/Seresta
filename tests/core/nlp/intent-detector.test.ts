@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { ServiceCatalogEntry } from '../../../src/core/types.js';
+import type { ServiceCatalogEntry } from '../../../packages/core/src/types.js';
 import {
   detectIntent,
   detectIntentDetailed,
-} from '../../../src/core/nlp/intent-detector.js';
+} from '../../../packages/core/src/nlp/intent-detector.js';
 
 // Catálogo de ejemplo: el motor no conoce estos nombres de antemano.
 const CATALOG: ServiceCatalogEntry[] = [

@@ -7,15 +7,15 @@ encontrar y cambiar el comportamiento existente.
 
 ## Límites de responsabilidad
 
-- `src/core/` contiene modelos, análisis, reglas de reserva, conversación y
-  contratos de persistencia/agenda. No debe depender de WhatsApp, Google
-  Calendar, Electron ni servicios externos.
-- `src/connectors/` adapta los contratos del núcleo a proveedores reales.
-- `src/runtime/` compone los adaptadores y configura el proceso local.
-- `src/config/` valida la configuración entregada al runtime. La evolución
-  del formato y su integración con calendarios pertenece al agente Local;
-  coordinar allí cambios de configuración en vez de validar el mismo campo en
-  el núcleo.
+- `packages/core/src/` contiene modelos, perfiles multi-rubro, análisis NLP,
+  reglas de reserva, conversación y contratos puros de persistencia/agenda. No
+  debe depender de SQLite, WhatsApp, Google Calendar, Electron, Cloudflare ni
+  IA generativa.
+- `apps/local/src/` compone el runtime local, conectores y adaptadores SQLite.
+- `apps/intermediario/src/` compone Cloudflare Workers, D1, Cloud API y Calendar REST.
+- `packages/core/src/config/` valida `ConfiguracionNegocio` y expone los
+  perfiles de rubro (`business-profiles.ts`) compartidos entre el núcleo y las
+  aplicaciones.
 
 ## Recorrido de un mensaje
 
@@ -60,13 +60,9 @@ encontrar y cambiar el comportamiento existente.
 | `src/core/reservations/reservation-calendar.ts` | Contrato de lectura, creación y eliminación de eventos. |
 | `src/core/conversation/memory-store.ts` / `sqlite-store.ts` | Persistencia de conversaciones y borradores. |
 
-## Contrato multi-barbero
+## Contrato multi-profesional y multi-rubro
 
-`ConfiguracionNegocio.barbers` contiene opciones de `BarberConfig`. El núcleo
-usa `id`, `name`, `active` y `googleCalendarId`; `serviceIds` y `businessHours`
-son opcionales y, si se omiten, se heredan del catálogo y horario generales.
-El agente Local debe parsear y validar esos campos en la configuración antes
-de habilitar el flujo productivo. Un barbero operativo debe tener calendario.
+`ConfiguracionNegocio` soporta `businessType` (`'barberia' | 'peluqueria' | 'unas' | 'estetica' | 'odontologia' | 'consultorio' | 'otro'`, con `'barberia'` por defecto) y `staffLabel` (`{ singular, plural }`) opcionales. `load-config.ts` acepta `barberos`, `profesionales` o `equipo`, mapeándolos al contrato interno `barbers` (`BarberConfig`) sin renombrar `barberId` ni `collecting-barber`. `packages/core/src/config/business-profiles.ts` centraliza `getStaffLabel(business)`, iconos, plantillas de servicios sugeridos y sinónimos de cambio de profesional.
 
 - Si hay varios barberos activos con calendario, la reserva y la consulta
   independiente piden elegir uno; no se asigna el primero arbitrariamente.
@@ -125,8 +121,9 @@ de habilitar el flujo productivo. Un barbero operativo debe tener calendario.
 
 ### Pruebas de referencia
 
-- `tests/core/conversation/coordinator-barber.test.ts`: selección, cambio,
-  agenda y catálogo de servicios por barbero.
+- `tests/core/conversation/coordinator-barber.test.ts` y
+  `tests/core/conversation/coordinator-business-types.test.ts`: selección,
+  cambio, etiquetas multi-rubro, agenda y catálogo de servicios por profesional.
 - `tests/core/conversation/coordinator.test.ts` y
   `tests/core/conversation/coordinator-lifecycle.test.ts`: reserva, cambio de
   datos, confirmación y cancelación.

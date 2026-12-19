@@ -1,7 +1,7 @@
 import type {
   IncomingMessageTransport,
   ReceivedWhatsAppMessage,
-} from '../../core/messaging/incoming-message-processor.js';
+} from './incoming-message-processor.js';
 
 export interface WhatsAppConnector extends IncomingMessageTransport {
   start(

@@ -1,4 +1,4 @@
-﻿import { spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 const electronBin = path.resolve(
@@ -7,7 +7,7 @@ const electronBin = path.resolve(
   process.platform === 'win32' ? 'electron.cmd' : 'electron',
 );
 
-const child = spawn(electronBin, ['./dist/src/desktop/main/main.js'], {
+const child = spawn(electronBin, ['./dist/apps/local/src/desktop/main/main.js'], {
   stdio: 'inherit',
   env: { ...process.env, SERESTA_DESKTOP_SIMULATE: '1' },
   shell: process.platform === 'win32',

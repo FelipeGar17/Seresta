@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractPhoneFromContactId } from '../../../src/core/messaging/whatsapp-contact.js';
+import { extractPhoneFromContactId } from '../../../packages/core/src/messaging/whatsapp-contact.js';
 
 describe('extractPhoneFromContactId', () => {
   it('converts a c.us contact id to international phone format', () => {

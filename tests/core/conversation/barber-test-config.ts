@@ -1,4 +1,4 @@
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
 
 export const withDefaultBarber = (
   business: ConfiguracionNegocio,

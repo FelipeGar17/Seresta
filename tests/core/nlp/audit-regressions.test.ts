@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { detectIntentDetailed } from '../../../src/core/nlp/intent-detector.js';
-import { extractEntities } from '../../../src/core/nlp/entity-extractor.js';
+import { detectIntentDetailed } from '../../../packages/core/src/nlp/intent-detector.js';
+import { extractEntities } from '../../../packages/core/src/nlp/entity-extractor.js';
 
 describe('auditoría del flujo — regresiones NLP', () => {
   it.each(['no cancelar', 'no cancelar la cita, cambia la hora a las 4 pm'])(

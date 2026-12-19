@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import worker, {
   type Env,
-} from '../../spikes/cloudflare-viability/src/google-oauth-probe.js';
+} from '../../apps/intermediario/src/google-oauth-probe.js';
 
 const makeEnv = (
   overrides: Partial<Env> = {},

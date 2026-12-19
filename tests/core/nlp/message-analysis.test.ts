@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type {
   ConfiguracionNegocio,
   Service,
-} from '../../../src/core/types.js';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
+} from '../../../packages/core/src/types.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
 import {
   analyzeMessage,
   analyzeMessageWithCatalog,
-} from '../../../src/core/nlp/message-analysis.js';
+} from '../../../packages/core/src/nlp/message-analysis.js';
 
 const createService = (overrides: Partial<Service> = {}): Service => ({
   id: 'srv-corte',

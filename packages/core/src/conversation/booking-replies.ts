@@ -11,6 +11,10 @@ import {
   getServicesForBarber,
 } from '../booking/barber-policy.js';
 import {
+  getBusinessProfile,
+  getStaffLabel,
+} from '../config/business-profiles.js';
+import {
   DEFAULT_APPOINTMENT_INTERVAL_MINUTES,
   formatMinutesAsTime,
   getDayScheduleSegments,
@@ -222,15 +226,22 @@ export const formatConfirmedReservationReply = (
 const formatReservationDetails = (
   summary: ReservationSummary,
   timeZone: string,
-): string[] => [
-  `• ✂️ Servicio: ${summary.service.name}`,
-  ...(summary.barberName ? [`• 💈 Barbero: ${summary.barberName}`] : []),
-  `• 📅 Fecha: ${formatBusinessDate(summary.startsAt, timeZone)}`,
-  `• 🕒 Hora: ${formatBusinessTime(summary.startsAt, timeZone)}`,
-  `• 👤 Nombre: ${summary.customerName}`,
-  `• ⏱️ Duración: ${formatDuration(summary.service.durationMinutes)}`,
-  `• 💰 Precio: ${formatPrice(summary.service.price)}`,
-];
+): string[] => {
+  const serviceEmoji = summary.serviceEmoji ?? '✂️';
+  const staffEmoji = summary.staffEmoji ?? '💈';
+  const staffLabel = summary.staffLabel ?? 'Barbero';
+  return [
+    `• ${serviceEmoji} Servicio: ${summary.service.name}`,
+    ...(summary.barberName
+      ? [`• ${staffEmoji} ${staffLabel}: ${summary.barberName}`]
+      : []),
+    `• 📅 Fecha: ${formatBusinessDate(summary.startsAt, timeZone)}`,
+    `• 🕒 Hora: ${formatBusinessTime(summary.startsAt, timeZone)}`,
+    `• 👤 Nombre: ${summary.customerName}`,
+    `• ⏱️ Duración: ${formatDuration(summary.service.durationMinutes)}`,
+    `• 💰 Precio: ${formatPrice(summary.service.price)}`,
+  ];
+};
 
 export const formatFinalConfirmationPrompt = (
   summary: ReservationSummary,
@@ -264,16 +275,18 @@ export const getSelectableServices = (
 export const getBarberSelectionReply = (
   business: ConfiguracionNegocio,
 ): string => {
+  const { singular, plural } = getStaffLabel(business);
+  const { serviceEmoji } = getBusinessProfile(business.businessType);
   const barbers = getAvailableBarbers(business);
   if (barbers.length === 0) {
     const active = getActiveBarbers(business);
     return active.length > 0
-      ? 'No puedo ofrecer una reserva porque los barberos activos aún no tienen un calendario disponible. Contacta al negocio para que lo configure.'
-      : 'En este momento no hay barberos activos para atender la solicitud.';
+      ? `No puedo ofrecer una reserva porque los ${plural} activos aún no tienen un calendario disponible. Contacta al negocio para que lo configure.`
+      : `En este momento no hay ${plural} activos para atender la solicitud.`;
   }
 
   return [
-    '✂️ ¿Con qué barbero deseas atenderte?',
+    `${serviceEmoji} ¿Con qué ${singular} deseas atenderte?`,
     '',
     ...barbers
       .slice(0, MAX_NUMBERED_OPTIONS)
@@ -292,17 +305,18 @@ export const getFieldPrompt = (
   if (field === 'barberId') {
     return business
       ? getBarberSelectionReply(business)
-      : '✂️ ¿Con qué barbero deseas atenderte?';
+      : `✂️ ¿Con qué ${getStaffLabel(business).singular} deseas atenderte?`;
   }
   if (field === 'serviceId') {
     const services = getSelectableServices(business, barberId);
+    const serviceEmoji = getBusinessProfile(business?.businessType).serviceEmoji;
     const barberName = barberId
       ? business?.barbers?.find((barber) => barber.id === barberId)?.name
       : undefined;
     return [
       barberName
-        ? `✂️ ¿Qué servicio deseas agendar con ${barberName}?`
-        : '✂️ ¿Qué servicio deseas agendar?',
+        ? `${serviceEmoji} ¿Qué servicio deseas agendar con ${barberName}?`
+        : `${serviceEmoji} ¿Qué servicio deseas agendar?`,
       ...(services.length > 0
         ? [
             '',
@@ -334,23 +348,26 @@ export const getUnrecognizedFieldReply = (
   data: ReservationData,
   business: ConfiguracionNegocio,
 ): string => {
+  const { serviceEmoji } = getBusinessProfile(business.businessType);
   const explain =
-    field === 'serviceId'
-      ? 'Me falta identificar el servicio exacto.'
-      : field === 'requestedDate'
-        ? 'Me falta una fecha válida para la cita.'
-        : field === 'requestedTime'
-          ? data.ambiguousTime
-            ? 'Entendí la hora, pero falta aclarar si es mañana o tarde.'
-            : 'Me falta una hora válida para la cita.'
-          : 'Me falta el nombre para registrar la cita.';
+    field === 'barberId'
+      ? `Me falta identificar con qué ${getStaffLabel(business).singular} deseas atenderte.`
+      : field === 'serviceId'
+        ? 'Me falta identificar el servicio exacto.'
+        : field === 'requestedDate'
+          ? 'Me falta una fecha válida para la cita.'
+          : field === 'requestedTime'
+            ? data.ambiguousTime
+              ? 'Entendí la hora, pero falta aclarar si es mañana o tarde.'
+              : 'Me falta una hora válida para la cita.'
+            : 'Me falta el nombre para registrar la cita.';
 
   const serviceName = data.serviceId
     ? business.services.find((service) => service.id === data.serviceId)?.name
     : undefined;
   const knownData = [
     data.serviceId
-      ? `✂️ Servicio: ya registrado${serviceName ? ` (${serviceName})` : ''}`
+      ? `${serviceEmoji} Servicio: ya registrado${serviceName ? ` (${serviceName})` : ''}`
       : undefined,
     data.requestedDate
       ? `📅 Fecha: ${formatCalendarDate(data.requestedDate)}`

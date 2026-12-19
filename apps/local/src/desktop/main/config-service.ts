@@ -4,7 +4,7 @@ import {
   ConfigurationError,
   parseBusinessConfig,
   type ExternalBusinessConfig,
-} from '../../config/load-config.js';
+} from '../../../../../packages/core/src/config/load-config.js';
 
 export interface ConfigStatus {
   path: string;

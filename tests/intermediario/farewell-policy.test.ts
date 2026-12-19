@@ -6,7 +6,7 @@ import {
   getWebhookMessageIdCutoff,
   WEBHOOK_MESSAGE_ID_RETENTION_MS,
   type FarewellState,
-} from '../../spikes/cloudflare-viability/src/farewell-policy.js';
+} from '../../apps/intermediario/src/farewell-policy.js';
 
 const pendingFarewell = (nextAttemptAt = 0): FarewellState => ({
   status: 'pending',

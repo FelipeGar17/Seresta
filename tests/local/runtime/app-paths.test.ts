@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_APP_PATHS, resolveAppPaths } from '../../src/runtime/app-paths.js';
+import { DEFAULT_APP_PATHS, resolveAppPaths } from '../../../apps/local/src/runtime/app-paths.js';
 
 describe('resolveAppPaths', () => {
   it('devuelve los valores por defecto actuales', () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { D1LastBusinessStore, createCustomerLookupKey } from '../../spikes/cloudflare-viability/src/last-business-store.js';
+import { D1LastBusinessStore, createCustomerLookupKey } from '../../apps/intermediario/src/last-business-store.js';
 import type {
   D1Database,
   D1PreparedStatement,
-} from '../../spikes/cloudflare-viability/src/index.js';
+} from '../../apps/intermediario/src/index.js';
 
 interface MemoryRow {
   business_id: string;

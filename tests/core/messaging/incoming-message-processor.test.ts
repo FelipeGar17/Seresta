@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type {
   ConfiguracionNegocio,
   Conversation,
-} from '../../../src/core/types.js';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { IncomingMessageProcessor } from '../../../src/core/messaging/incoming-message-processor.js';
-import { openSqliteStorage, type SqliteStorage } from '../../../src/core/storage/sqlite-storage.js';
+} from '../../../packages/core/src/types.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { IncomingMessageProcessor } from '../../../packages/core/src/messaging/incoming-message-processor.js';
+import { openSqliteStorage, type SqliteStorage } from '../../../apps/local/src/storage/sqlite-storage.js';
 import type {
   IncomingConversationHandler,
   IncomingMessageProcessorOptions,
-} from '../../../src/core/messaging/incoming-message-processor.js';
+} from '../../../packages/core/src/messaging/incoming-message-processor.js';
 
 const business: ConfiguracionNegocio = parseBusinessConfig({
   businessId: 'business-1',

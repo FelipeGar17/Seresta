@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfiguracionNegocio, Service } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio, Service } from '../../../packages/core/src/types.js';
 import {
   disambiguateTimeByBusinessHours,
   findOverrunScheduleSegment,
   validateBusinessHours,
-} from '../../../src/core/booking/business-hours-validator.js';
-import { combineDateAndTime } from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/booking/business-hours-validator.js';
+import { combineDateAndTime } from '../../../packages/core/src/time/business-time.js';
 
 const dateOnly = (value: string): Date => {
   const [year, month, day] = value.split('-').map(Number);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ConfiguracionNegocio, Reservation } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio, Reservation } from '../../../../packages/core/src/types.js';
 import {
   CalendarAccessError,
   checkBarberCalendars,
@@ -8,7 +8,7 @@ import {
   GoogleCalendarConnector,
   toCalendarListItems,
   type GoogleCalendarApi,
-} from '../../../src/connectors/google-calendar/google-calendar-connector.js';
+} from '../../../../apps/local/src/connectors/google-calendar/google-calendar-connector.js';
 
 const business: ConfiguracionNegocio = {
   businessId: 'business-1',

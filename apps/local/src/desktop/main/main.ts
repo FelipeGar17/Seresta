@@ -20,6 +20,7 @@ import {
   validateConfigDraft,
 } from './config-service.js';
 import { DesktopRuntimeService } from './desktop-runtime-service.js';
+import { formatMigrationReport, migrateLegacyDesktopData, resolveDesktopAppPaths } from './desktop-paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,20 +48,32 @@ process.on('unhandledRejection', (reason) => {
 });
 
 let mainWindow: BrowserWindow | null = null;
-const service = new DesktopRuntimeService({
-  openExternal: (url) => shell.openExternal(url),
-  getPaths: () => ({
-    businessConfigPath: process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json',
-    sqliteDatabasePath: process.env.SQLITE_DATABASE_PATH ?? 'data/appointments.sqlite',
-  }),
-});
+let cachedDesktopPaths: ReturnType<typeof resolveDesktopAppPaths> | null = null;
 
-function getConfigPath(): string {
-  return process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json';
+function getDesktopPaths(): ReturnType<typeof resolveDesktopAppPaths> {
+  if (cachedDesktopPaths) return cachedDesktopPaths;
+  const userDataDir = app.isReady()
+    ? app.getPath('userData')
+    : path.join(process.cwd(), '.seresta-desktop-dev');
+  cachedDesktopPaths = resolveDesktopAppPaths({
+    userDataDir,
+    cwd: process.cwd(),
+    env: process.env,
+  });
+  return cachedDesktopPaths;
 }
 
+function getConfigPath(): string {
+  return getDesktopPaths().paths.businessConfigPath;
+}
+
+const service = new DesktopRuntimeService({
+  openExternal: (url) => shell.openExternal(url),
+  getPaths: () => getDesktopPaths().paths,
+});
+
 async function createCalendarConnector(): Promise<GoogleCalendarConnector> {
-  const authDir = process.env.GOOGLE_AUTH_DIR ?? './.google_auth';
+  const authDir = getDesktopPaths().paths.googleAuthDir;
   const authPaths = resolveGoogleCalendarAuthPaths(authDir);
   const tokenStore = createDesktopGoogleCalendarTokenStore(authPaths);
   return GoogleCalendarConnector.create({ paths: authPaths, tokenStore });
@@ -132,6 +145,26 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    // Resolver rutas reales de userData y migrar datos legacy (copia, nunca mueve).
+    cachedDesktopPaths = resolveDesktopAppPaths({
+      userDataDir: app.getPath('userData'),
+      cwd: process.cwd(),
+      env: process.env,
+    });
+    try {
+      const report = migrateLegacyDesktopData(cachedDesktopPaths);
+      const copied = report.items.filter((item) => item.status === 'copied');
+      const errors = report.items.filter((item) => item.status === 'error');
+      if (copied.length > 0) {
+        console.info(`[desktop] ${formatMigrationReport(report)}`);
+      }
+      for (const item of errors) {
+        console.warn(`[desktop] No se pudo migrar ${item.key}: ${item.detail ?? 'error desconocido'}`);
+      }
+    } catch (error) {
+      logDesktopError('migration', error);
+    }
+
     ipcMain.handle(IPC_CHANNELS.runtimeStart, async () => {
       await service.start();
     });

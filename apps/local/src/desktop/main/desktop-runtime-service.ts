@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { loadBusinessConfig } from '../../config/load-config.js';
+import { loadBusinessConfig } from '../../../../../packages/core/src/config/load-config.js';
 import { createLocalRuntime } from '../../runtime/local-runtime.js';
 import type { LocalRuntimeEvent } from '../../runtime/local-runtime.js';
 import type { AppPaths } from '../../runtime/app-paths.js';
@@ -319,11 +319,9 @@ export class DesktopRuntimeService {
   }
 
   private async startReal(): Promise<void> {
+    const paths = this.getPaths();
     const realRuntime = createLocalRuntime({
-      paths: {
-        businessConfigPath: process.env.BUSINESS_CONFIG_PATH ?? 'negocio.json',
-        sqliteDatabasePath: process.env.SQLITE_DATABASE_PATH ?? 'data/appointments.sqlite',
-      },
+      paths,
       deps: {
         createCalendar: async (p) => {
           const authPaths = resolveGoogleCalendarAuthPaths(p.googleAuthDir);

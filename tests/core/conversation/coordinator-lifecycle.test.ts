@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
-import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../../packages/core/src/conversation/memory-store.js';
+import { MemoryReservationRepository } from '../../../packages/core/src/reservations/memory-reservation-repository.js';
 import { withDefaultBarber } from './barber-test-config.js';
 
 // Jueves; «mañana» = viernes 2026-10-16 (08:00–18:00).

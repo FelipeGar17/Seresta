@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Service } from '../../../src/core/types.js';
+import type { Service } from '../../../packages/core/src/types.js';
 import {
   buildServiceCatalog,
   toServiceCatalog,
-} from '../../../src/core/nlp/service-catalog.js';
-import { matchService } from '../../../src/core/nlp/service-matcher.js';
+} from '../../../packages/core/src/nlp/service-catalog.js';
+import { matchService } from '../../../packages/core/src/nlp/service-matcher.js';
 
 const createService = (overrides: Partial<Service> = {}): Service => ({
   id: 'srv-corte',

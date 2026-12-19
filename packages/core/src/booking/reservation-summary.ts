@@ -4,6 +4,11 @@ import type {
   Service,
 } from '../types.js';
 import {
+  capitalizeStaffLabel,
+  getBusinessProfile,
+  getStaffLabel,
+} from '../config/business-profiles.js';
+import {
   combineDateAndTime,
   formatBusinessDate,
   formatBusinessTime,
@@ -14,6 +19,9 @@ import { validateService } from './service-validator.js';
 export interface ReservationSummary {
   service: Service;
   barberName?: string;
+  staffLabel?: string;
+  staffEmoji?: string;
+  serviceEmoji?: string;
   customerName: string;
   startsAt: Date;
   endsAt: Date;
@@ -53,10 +61,19 @@ export function buildReservationSummary(
   const barberName = data.barberId
     ? business.barbers?.find((barber) => barber.id === data.barberId)?.name
     : undefined;
+  const profile = getBusinessProfile(business.businessType);
+  const staffLabel = capitalizeStaffLabel(getStaffLabel(business).singular);
 
   return {
     service: serviceResult.value,
-    ...(barberName ? { barberName } : {}),
+    ...(barberName
+      ? {
+          barberName,
+          staffLabel,
+          staffEmoji: profile.staffEmoji,
+        }
+      : {}),
+    serviceEmoji: profile.serviceEmoji,
     customerName: data.customerName.trim(),
     startsAt,
     endsAt: new Date(
@@ -70,11 +87,16 @@ export function formatReservationSummary(
   summary: ReservationSummary,
   timeZone: string,
 ): string {
+  const serviceEmoji = summary.serviceEmoji ?? '✂️';
+  const staffEmoji = summary.staffEmoji ?? '💈';
+  const staffLabel = summary.staffLabel ?? 'Barbero';
   return [
     '📝 *Resumen de tu cita*',
     '',
-    `• ✂️ Servicio: ${summary.service.name}`,
-    ...(summary.barberName ? [`• 💈 Barbero: ${summary.barberName}`] : []),
+    `• ${serviceEmoji} Servicio: ${summary.service.name}`,
+    ...(summary.barberName
+      ? [`• ${staffEmoji} ${staffLabel}: ${summary.barberName}`]
+      : []),
     `• 📅 Fecha: ${formatBusinessDate(summary.startsAt, timeZone)}`,
     `• 🕒 Hora: ${formatBusinessTime(summary.startsAt, timeZone)}`,
     `• 👤 Nombre: ${summary.customerName}`,

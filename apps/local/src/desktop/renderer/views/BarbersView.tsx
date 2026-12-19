@@ -23,6 +23,8 @@ import {
   configToFormDraft,
   createEmptyBarberDraft,
   formDraftToConfig,
+  readBusinessType,
+  readCustomStaffLabel,
   slugify,
   WEEKDAYS,
   withBarberCalendarUnlinked,
@@ -30,6 +32,7 @@ import {
 import type { BarberDraft, JsonObject } from '../config-model.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
 import type { GoogleCalendarListItemDto } from '../api.js';
+import { staffPluralLabel, staffSingularLabel } from '../business-profile-ui.js';
 
 export interface BarbersViewProps {
   config: JsonObject | undefined;
@@ -56,6 +59,17 @@ function countOpenDays(barber: BarberDraft): number {
 }
 
 export function BarbersView(props: BarbersViewProps) {
+  const staffPlural = staffPluralLabel({
+    businessType: readBusinessType(props.config),
+    ...readCustomStaffLabel(props.config),
+  });
+  const staffSingular = staffSingularLabel({
+    businessType: readBusinessType(props.config),
+    ...readCustomStaffLabel(props.config),
+  });
+  const staffPluralLower = staffPlural.toLocaleLowerCase('es-CO');
+  const staffSingularLower = staffSingular.toLocaleLowerCase('es-CO');
+
   const initialBarbers = useMemo(() => configToFormDraft(props.config).barbers, []);
   const [barbers, setBarbers] = useState<BarberDraft[]>(() => initialBarbers);
   const [expandedUids, setExpandedUids] = useState<Set<string>>(() =>
@@ -515,7 +529,7 @@ export function BarbersView(props: BarbersViewProps) {
     <div class="view-container">
       <header class="view-header">
         <div>
-          <h1 class="view-title">Barberos y calendarios</h1>
+          <h1 class="view-title">{staffPlural} y calendarios</h1>
           <p class="view-subtitle">
             Haz clic en cualquier barbero para expandir o minimizar su ficha y editar sus datos con comodidad.
           </p>
@@ -539,7 +553,7 @@ export function BarbersView(props: BarbersViewProps) {
             onClick={appendAndFocusBarber}
           >
             <IconUserPlus size={17} aria-hidden="true" />
-            Agregar barbero
+            {`Agregar ${staffSingularLower}`}
           </button>
         </div>
       </header>
@@ -604,7 +618,7 @@ export function BarbersView(props: BarbersViewProps) {
             onClick={appendAndFocusBarber}
           >
             <IconPlus size={17} aria-hidden="true" />
-            Agregar primer barbero
+            {`Agregar primer ${staffSingularLower}`}
           </button>
         </section>
       ) : (
@@ -1021,7 +1035,7 @@ export function BarbersView(props: BarbersViewProps) {
               onClick={() => void handleSave()}
             >
               <IconDeviceFloppy size={17} aria-hidden="true" />
-              {busy === 'save' ? 'Guardando…' : 'Guardar barberos'}
+              {busy === 'save' ? 'Guardando…' : `Guardar ${staffPluralLower}`}
             </button>
           </div>
         </div>

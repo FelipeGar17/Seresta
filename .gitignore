@@ -12,3 +12,4 @@ data/
 *.log
 coverage/.google_auth/
 .google_auth/
+apps/intermediario/.wrangler/

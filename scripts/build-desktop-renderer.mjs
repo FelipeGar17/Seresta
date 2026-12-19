@@ -2,12 +2,12 @@ import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const outDir = resolve('dist/src/desktop/renderer');
+const outDir = resolve('dist/apps/local/src/desktop/renderer');
 mkdirSync(outDir, { recursive: true });
 
 await build({
-  entryPoints: [resolve('src/desktop/renderer/main.tsx')],
-  outfile: resolve('dist/src/desktop/renderer/renderer.js'),
+  entryPoints: [resolve('apps/local/src/desktop/renderer/main.tsx')],
+  outfile: resolve('dist/apps/local/src/desktop/renderer/renderer.js'),
   bundle: true,
   format: 'esm',
   platform: 'browser',
@@ -42,8 +42,8 @@ await build({
 });
 
 const staticCopies = [
-  ['src/desktop/renderer/index.html', 'dist/src/desktop/renderer/index.html'],
-  ['src/desktop/preload/preload.cjs', 'dist/src/desktop/preload/preload.cjs'],
+  ['apps/local/src/desktop/renderer/index.html', 'dist/apps/local/src/desktop/renderer/index.html'],
+  ['apps/local/src/desktop/preload/preload.cjs', 'dist/apps/local/src/desktop/preload/preload.cjs'],
 ];
 
 for (const [from, to] of staticCopies) {
@@ -52,8 +52,8 @@ for (const [from, to] of staticCopies) {
   cpSync(resolve(from), dest);
 }
 
-const assetsFrom = resolve('src/desktop/renderer/assets');
-const assetsTo = resolve('dist/src/desktop/renderer/assets');
+const assetsFrom = resolve('apps/local/src/desktop/renderer/assets');
+const assetsTo = resolve('dist/apps/local/src/desktop/renderer/assets');
 mkdirSync(assetsTo, { recursive: true });
 cpSync(assetsFrom, assetsTo, { recursive: true });
 

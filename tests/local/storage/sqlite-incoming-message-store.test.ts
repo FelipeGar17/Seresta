@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openSqliteStorage } from '../../../src/core/storage/sqlite-storage.js';
+import { openSqliteStorage } from '../../../apps/local/src/storage/sqlite-storage.js';
 
 describe('SqliteIncomingMessageStore', () => {
   it('deduplica IDs, conserva orden y borra el contenido personal al enviar', async () => {

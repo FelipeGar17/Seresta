@@ -1,10 +1,10 @@
-import type { Identifier } from '../../../src/core/types.js';
+import type { Identifier } from '../../../packages/core/src/types.js';
 import type {
   IncomingMessageInput,
   IncomingMessageRecord,
   IncomingMessageStatus,
   IncomingMessageStore,
-} from '../../../src/core/messaging/incoming-message-store.js';
+} from '../../../packages/core/src/messaging/incoming-message-store.js';
 import type { D1Database } from './index.js';
 
 interface IncomingMessageRow {

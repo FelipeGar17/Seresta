@@ -1,23 +1,23 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../src/core/conversation/coordinator.js';
-import { IncomingMessageProcessor } from '../../src/core/messaging/incoming-message-processor.js';
-import { MemoryReservationCalendar } from '../../src/core/reservations/memory-reservation-calendar.js';
-import type { Reservation } from '../../src/core/types.js';
-import { D1IncomingMessageStore } from '../../spikes/cloudflare-viability/src/d1-incoming-message-store.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
+import { IncomingMessageProcessor } from '../../packages/core/src/messaging/incoming-message-processor.js';
+import { MemoryReservationCalendar } from '../../packages/core/src/reservations/memory-reservation-calendar.js';
+import type { Reservation } from '../../packages/core/src/types.js';
+import { D1IncomingMessageStore } from '../../apps/intermediario/src/d1-incoming-message-store.js';
 import {
   D1ConversationStore,
-} from '../../spikes/cloudflare-viability/src/d1-conversation-store.js';
+} from '../../apps/intermediario/src/d1-conversation-store.js';
 import {
   D1ReservationRepository,
-} from '../../spikes/cloudflare-viability/src/d1-reservation-repository.js';
+} from '../../apps/intermediario/src/d1-reservation-repository.js';
 import type {
   D1Database,
   D1PreparedStatement,
   D1Result,
-} from '../../spikes/cloudflare-viability/src/index.js';
+} from '../../apps/intermediario/src/index.js';
 
 const openDatabases: Database.Database[] = [];
 
@@ -32,7 +32,7 @@ const createD1Database = (): { native: Database.Database; d1: D1Database } => {
     native.exec(
       readFileSync(
         new URL(
-          `../../spikes/cloudflare-viability/migrations-engine-probe/${migration}`,
+          `../../apps/intermediario/migrations-engine-probe/${migration}`,
           import.meta.url,
         ),
         'utf8',

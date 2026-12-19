@@ -241,10 +241,28 @@ export interface BarberConfig {
   closures?: BusinessClosure[];
 }
 
+// Rubros soportados para adaptar etiquetas conversacionales y asistentes de
+// configuración sin cambiar los contratos internos (`barberId`, `BarberConfig`).
+export type BusinessType =
+  | 'barberia'
+  | 'peluqueria'
+  | 'unas'
+  | 'estetica'
+  | 'odontologia'
+  | 'consultorio'
+  | 'otro';
+
+export interface StaffLabel {
+  singular: string;
+  plural: string;
+}
+
 // Configuración necesaria para operar un negocio.
 export interface ConfiguracionNegocio {
   businessId: Identifier;
   name: string;
+  businessType?: BusinessType;
+  staffLabel?: StaffLabel;
   timezone: string;
   whatsappNumber: string;
   // Compatibilidad: calendario principal/por defecto. En modo multi-barbero,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
+import { MemoryReservationRepository } from '../../../packages/core/src/reservations/memory-reservation-repository.js';
 import {
   DEFAULT_CANCELLED_RETENTION_DAYS,
   DEFAULT_STALE_PENDING_MINUTES,
   purgeCancelledReservations,
   purgeStalePendingReservations,
-} from '../../../src/core/reservations/reservation-retention.js';
-import type { Reservation } from '../../../src/core/types.js';
+} from '../../../packages/core/src/reservations/reservation-retention.js';
+import type { Reservation } from '../../../packages/core/src/types.js';
 
 const now = new Date('2026-10-31T12:00:00.000Z');
 const daysAgo = (days: number): Date =>

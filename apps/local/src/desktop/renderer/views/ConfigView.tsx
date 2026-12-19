@@ -10,6 +10,7 @@ import {
   createEmptyServiceDraft,
   formDraftToConfig,
 } from '../config-model.js';
+import { UI_BUSINESS_PROFILES } from '../business-profile-ui.js';
 import type { BusinessFormDraft, JsonObject, ServiceDraft } from '../config-model.js';
 import { confirmAction, notify } from '../notify.js';
 
@@ -234,6 +235,33 @@ export function ConfigView(props: ConfigViewProps) {
           </div>
           <div class="surface-card-body editor-stack">
             <div class="form-grid-2">
+              <label class="field field-full">
+                <span class="field-label">Tipo de negocio *</span>
+                <select
+                  class="input"
+                  value={draft.businessType}
+                  onChange={(e) => patchDraft({ businessType: e.currentTarget.value, ...(e.currentTarget.value !== 'otro' ? { staffLabelSingular: '', staffLabelPlural: '' } : {}) })}
+                >
+                  {UI_BUSINESS_PROFILES.map((option) => (
+                    <option key={option.type} value={option.type}>{option.displayName}</option>
+                  ))}
+                </select>
+                <span class="field-hint">Adapta el nombre del equipo y los servicios sugeridos al rubro.</span>
+              </label>
+
+              {draft.businessType === 'otro' && (
+                <>
+                  <label class="field">
+                    <span class="field-label">Profesional (singular)</span>
+                    <input type="text" class="input" placeholder="Ej: terapeuta" value={draft.staffLabelSingular} onInput={(e) => patchDraft({ staffLabelSingular: e.currentTarget.value })} />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Profesional (plural)</span>
+                    <input type="text" class="input" placeholder="Ej: terapeutas" value={draft.staffLabelPlural} onInput={(e) => patchDraft({ staffLabelPlural: e.currentTarget.value })} />
+                  </label>
+                </>
+              )}
+
               <label class="field">
                 <span class="field-label">Nombre del negocio *</span>
                 <input

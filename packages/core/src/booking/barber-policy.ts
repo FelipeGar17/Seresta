@@ -3,6 +3,7 @@ import type {
   ConfiguracionNegocio,
   Service,
 } from '../types.js';
+import { getStaffLabel } from '../config/business-profiles.js';
 
 export const getActiveBarbers = (
   business: ConfiguracionNegocio,
@@ -25,13 +26,14 @@ export const getBarberForBooking = (
   business: ConfiguracionNegocio,
   barberId: string,
 ): BarberConfig => {
+  const { singular } = getStaffLabel(business);
   const barber = findBarber(business, barberId);
   if (!barber || !barber.active) {
-    throw new Error(`El barbero "${barberId}" no está activo en el negocio.`);
+    throw new Error(`El ${singular} "${barberId}" no está activo en el negocio.`);
   }
   if (!barber.googleCalendarId?.trim()) {
     throw new Error(
-      `El barbero "${barberId}" no tiene un calendario configurado.`,
+      `El ${singular} "${barberId}" no tiene un calendario configurado.`,
     );
   }
   return barber;
@@ -41,15 +43,16 @@ export const getBarberForExistingReservation = (
   business: ConfiguracionNegocio,
   barberId: string,
 ): BarberConfig => {
+  const { singular } = getStaffLabel(business);
   const barber = findBarber(business, barberId);
   if (!barber) {
     throw new Error(
-      `No se encontró el barbero "${barberId}" de la cita en la configuración.`,
+      `No se encontró el ${singular} "${barberId}" de la cita en la configuración.`,
     );
   }
   if (!barber.googleCalendarId?.trim()) {
     throw new Error(
-      `El calendario del barbero "${barberId}" ya no está configurado.`,
+      `El calendario del ${singular} "${barberId}" ya no está configurado.`,
     );
   }
   return barber;
@@ -61,7 +64,7 @@ export const getBusinessForBarber = (
 ): ConfiguracionNegocio => {
   if (!barber.googleCalendarId?.trim()) {
     throw new Error(
-      `El barbero "${barber.id}" no tiene un calendario configurado.`,
+      `El ${getStaffLabel(business).singular} "${barber.id}" no tiene un calendario configurado.`,
     );
   }
 
@@ -94,7 +97,7 @@ export const getServicesForBarber = (
   );
   if (unavailableIds.length > 0) {
     throw new Error(
-      `El barbero "${barberId}" tiene servicios inexistentes o inactivos: ${unavailableIds.join(', ')}.`,
+      `El ${getStaffLabel(business).singular} "${barberId}" tiene servicios inexistentes o inactivos: ${unavailableIds.join(', ')}.`,
     );
   }
 

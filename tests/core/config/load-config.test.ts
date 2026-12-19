@@ -5,8 +5,8 @@ import {
   ConfigurationError,
   loadBusinessConfig,
   parseBusinessConfig,
-} from '../../../src/config/load-config.js';
-import { analyzeReservationMessage } from '../../../src/core/booking/reservation-intake.js';
+} from '../../../packages/core/src/config/load-config.js';
+import { analyzeReservationMessage } from '../../../packages/core/src/booking/reservation-intake.js';
 
 const validConfig = {
   businessId: 'business-1',
@@ -257,6 +257,89 @@ describe('parseBusinessConfig', () => {
         servicios: [{ ...validConfig.servicios[0], duracionMinutos: 0 }],
       }),
     ).toThrow(/servicios\[0\]\.duracionMinutos/);
+  });
+
+  it('valida y normaliza tipoNegocio, etiquetaProfesional y alias profesionales/equipo', () => {
+    const dental = parseBusinessConfig({
+      ...validConfig,
+      tipoNegocio: 'Odontología',
+      profesionales: [
+        {
+          id: 'doc-1',
+          nombre: 'Dra. Gómez',
+          calendarId: 'cal-gomez',
+        },
+      ],
+    });
+    expect(dental.businessType).toBe('odontologia');
+    expect(dental.barbers).toEqual([
+      {
+        id: 'doc-1',
+        name: 'Dra. Gómez',
+        active: true,
+        googleCalendarId: 'cal-gomez',
+      },
+    ]);
+
+    const nails = parseBusinessConfig({
+      ...validConfig,
+      businessType: 'unas',
+      equipo: [
+        {
+          id: 'nail-1',
+          nombre: 'Valentina',
+          calendarId: 'cal-val',
+        },
+      ],
+    });
+    expect(nails.businessType).toBe('unas');
+    expect(nails.barbers?.[0]?.name).toBe('Valentina');
+
+    const custom = parseBusinessConfig({
+      ...validConfig,
+      tipoNegocio: 'otro',
+      etiquetaProfesional: {
+        singular: '  fisioterapeuta ',
+        plural: ' fisioterapeutas ',
+      },
+    });
+    expect(custom.businessType).toBe('otro');
+    expect(custom.staffLabel).toEqual({
+      singular: 'fisioterapeuta',
+      plural: 'fisioterapeutas',
+    });
+  });
+
+  it('rechaza tipoNegocio inválido, etiquetas incompletas o listas de equipo duplicadas', () => {
+    expect(() =>
+      parseBusinessConfig({
+        ...validConfig,
+        tipoNegocio: 'ferreteria',
+      }),
+    ).toThrow(/tipoNegocio/);
+
+    expect(() =>
+      parseBusinessConfig({
+        ...validConfig,
+        tipoNegocio: 'unas',
+        businessType: 'odontologia',
+      }),
+    ).toThrow(/no puede diferir/);
+
+    expect(() =>
+      parseBusinessConfig({
+        ...validConfig,
+        etiquetaProfesional: { singular: 'doctor', plural: '  ' },
+      }),
+    ).toThrow(/etiquetaProfesional\.plural/);
+
+    expect(() =>
+      parseBusinessConfig({
+        ...validConfig,
+        barberos: [{ id: 'a', nombre: 'Ana', calendarId: 'cal-a' }],
+        profesionales: [{ id: 'b', nombre: 'Luis', calendarId: 'cal-b' }],
+      }),
+    ).toThrow(/simultáneamente/);
   });
 });
 

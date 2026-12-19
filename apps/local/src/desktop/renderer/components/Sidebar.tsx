@@ -24,6 +24,7 @@ export interface SidebarProps {
   active: NavSection;
   collapsed: boolean;
   businessName: string;
+  staffLabel: string;
   runtimeState: RuntimeUiState;
   barbersAttention: 'warning' | 'danger' | null;
   connectionsAttention: 'warning' | 'danger' | null;
@@ -71,7 +72,7 @@ export function Sidebar(props: SidebarProps) {
     },
     {
       id: 'barbers',
-      label: 'Barberos',
+      label: props.staffLabel,
       hint: 'Equipo, calendarios individuales y horario propio',
       icon: <IconScissors size={20} aria-hidden="true" />,
       dot: props.barbersAttention,

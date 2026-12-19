@@ -1,12 +1,12 @@
 import { createInterface } from 'node:readline';
-import { loadBusinessConfig } from '../config/load-config.js';
-import { ConversationCoordinator } from '../core/conversation/coordinator.js';
-import { getPendingReservationFields } from '../core/conversation/reservation-progress.js';
-import { purgeCancelledReservations } from '../core/reservations/reservation-retention.js';
+import { loadBusinessConfig } from '../../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../../packages/core/src/conversation/coordinator.js';
+import { getPendingReservationFields } from '../../../../packages/core/src/conversation/reservation-progress.js';
+import { purgeCancelledReservations } from '../../../../packages/core/src/reservations/reservation-retention.js';
 import {
   DEFAULT_SQLITE_PATH,
   openSqliteStorage,
-} from '../core/storage/sqlite-storage.js';
+} from '../storage/sqlite-storage.js';
 
 const argumentValue = (flag: string): string | undefined => {
   const index = process.argv.indexOf(flag);

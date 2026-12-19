@@ -1,13 +1,13 @@
-import type { Identifier, Reservation } from '../types.js';
+import type { Identifier, Reservation } from '../../../../packages/core/src/types.js';
 import {
   initializeSqliteSchema,
   type SqliteDatabase,
-} from '../storage/sqlite-schema.js';
+} from './sqlite-schema.js';
 import {
   isSamePendingReservation,
   reservationsShareSchedule,
   type ReservationRepository,
-} from './reservation-repository.js';
+} from '../../../../packages/core/src/reservations/reservation-repository.js';
 
 type SerializedReservation = Omit<
   Reservation,

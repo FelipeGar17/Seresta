@@ -1,8 +1,8 @@
-# Cloudflare viability spike
+# Seresta Intermediario — Cloudflare Worker
 
-Isolated proof of Worker request verification, D1 idempotency, and a minimal
-`googleapis` compatibility probe. It does not import into the Seresta Local
-runtime and is not production-ready.
+The Intermediario Worker uses Cloudflare Workers, D1, WhatsApp Cloud API and
+Google Calendar REST. It is separate from the Seresta Local runtime. Staging
+remains a controlled pilot, not a production-ready multi-business service.
 
 ## Local webhook and D1
 
@@ -44,8 +44,27 @@ pass `--remote` or use production secrets for local checks.
 Webhook unit tests run from the repository root:
 
 ```powershell
-npx vitest run tests/cloudflare-spike
+npx vitest run tests/intermediario
 ```
+
+### Business-scoped user IDs (BSUID)
+
+As of 18 Dec 2026, the adapter prefers `messages[].from_user_id` or the
+matching `contacts[].user_id`, and treats phone fields as optional validated
+identifiers. It retains `parent_user_id` and the contact username when supplied.
+Outbound messages use Graph API `recipient` for a BSUID and `to` for a phone
+number. The staging Graph API version is `v25.0`.
+The optional `ENABLE_BSUID_PINGER_ECHO` staging variable defaults to `false`;
+when explicitly enabled, only the phone-less `@meta.bsuid.pinger` identity is
+answered directly, without invoking booking or Calendar. Provider failures
+surface only HTTP status and numeric Meta error codes. Automated tests use a
+mocked Graph API; no live pinger message or deployment has been run.
+
+The current Meta [BSUID guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/)
+and [messages webhook reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/)
+were checked on 18 Dec 2026. Meta's [OpenAPI repository](https://github.com/meta/openapi)
+currently lists WhatsApp API v23.0; because it predates the BSUID `recipient`
+changes, the current product docs are authoritative for these fields.
 
 ## Controlled webhook staging
 

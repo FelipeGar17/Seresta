@@ -4,6 +4,7 @@ import type {
   ReservationData,
 } from '../types.js';
 import type { ReservationIntake } from '../booking/reservation-intake.js';
+import { getBusinessProfile } from '../config/business-profiles.js';
 import { resolveServiceMatch } from '../booking/service-resolution.js';
 import {
   formatBusinessTime,
@@ -41,14 +42,15 @@ const createServicePrompt = (
   barberId?: string,
 ): string => {
   const services = getSelectableServices(business, barberId);
+  const serviceEmoji = getBusinessProfile(business.businessType).serviceEmoji;
   const barberName = barberId
     ? business.barbers?.find((barber) => barber.id === barberId)?.name
     : undefined;
 
   return [
     barberName
-      ? `✂️ ¿Para qué servicio quieres consultar la disponibilidad con ${barberName}?`
-      : '✂️ ¿Para qué servicio quieres consultar la disponibilidad?',
+      ? `${serviceEmoji} ¿Para qué servicio quieres consultar la disponibilidad con ${barberName}?`
+      : `${serviceEmoji} ¿Para qué servicio quieres consultar la disponibilidad?`,
     ...(services.length > 0
       ? [
           '',

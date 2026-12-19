@@ -1,22 +1,22 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, {
   type D1Database,
   type Env,
-} from '../../spikes/cloudflare-viability/src/index.js';
-import { MAX_WEBHOOK_BODY_BYTES } from '../../spikes/cloudflare-viability/src/webhook-policy.js';
+} from '../../apps/intermediario/src/index.js';
+import { MAX_WEBHOOK_BODY_BYTES } from '../../apps/intermediario/src/webhook-policy.js';
 import {
   matchesTestSender,
   parseWebhookEvents,
   toIncomingConversationMessage,
-} from '../../spikes/cloudflare-viability/src/webhook-events.js';
+} from '../../apps/intermediario/src/webhook-events.js';
 import {
   resolveBusiness,
   type BusinessDirectoryEntry,
-} from '../../spikes/cloudflare-viability/src/business-resolver.js';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../src/core/conversation/memory-store.js';
+} from '../../apps/intermediario/src/business-resolver.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../packages/core/src/conversation/memory-store.js';
 
 const VERIFY_TOKEN = 'local-test-verify-token';
 const APP_SECRET = 'local-test-app-secret';
@@ -138,6 +138,35 @@ const payloadWithMessage = (id: string): string =>
     ],
   });
 
+const payloadWithBsuidPinger = (id: string) => {
+  const payload = JSON.parse(payloadWithMessage(id)) as {
+    entry: Array<{
+      changes: Array<{
+        value: {
+          contacts: Array<{
+            profile: { username?: string };
+            wa_id?: string;
+            user_id?: string;
+          }>;
+          messages: Array<Record<string, unknown>>;
+        };
+      }>;
+    }>;
+  };
+  const value = payload.entry[0]?.changes[0]?.value;
+  const message = value?.messages[0];
+  const contact = value?.contacts[0];
+  if (!message || !contact) throw new Error('Expected test webhook data');
+  delete message.from;
+  delete contact.wa_id;
+  Object.assign(message, { from_user_id: 'US.13491208655302741918' });
+  Object.assign(contact, {
+    user_id: 'US.13491208655302741918',
+    profile: { username: 'meta.bsuid.pinger' },
+  });
+  return payload;
+};
+
 const makeEnv = (): {
   env: Env;
   messages: Set<string>;
@@ -154,6 +183,10 @@ const makeEnv = (): {
     receivedAt,
   };
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('Cloudflare webhook viability spike', () => {
   it('keeps the business-scoped sender ID and phone number for safe replies', () => {
@@ -206,6 +239,156 @@ describe('Cloudflare webhook viability spike', () => {
     expect(matchesTestSender(textMessage, '+1 555 111 1111')).toBe(true);
     expect(matchesTestSender(textMessage, 'US.1234567890abc')).toBe(true);
     expect(matchesTestSender(textMessage, '+1 555 999 9999')).toBe(false);
+  });
+
+  it('uses the BSUID and username when a webhook omits both phone fields', () => {
+    const payload = JSON.parse(
+      payloadWithMessage('wamid.bsuid-without-phone'),
+    ) as {
+      entry: Array<{
+        changes: Array<{
+          value: {
+            contacts: Array<{
+              profile: { username?: string };
+              wa_id?: string;
+              user_id?: string;
+              parent_user_id?: string;
+            }>;
+            messages: Array<Record<string, unknown>>;
+          };
+        }>;
+      }>;
+    };
+    const value = payload.entry[0]?.changes[0]?.value;
+    const message = value?.messages[0];
+    const contact = value?.contacts[0];
+    if (!message || !contact) throw new Error('Expected test webhook data');
+
+    delete message.from;
+    delete contact.wa_id;
+    Object.assign(message, {
+      from_user_id: 'US.13491208655302741918',
+      from_parent_user_id: 'US.ENT.13491208655302741919',
+    });
+    Object.assign(contact, {
+      user_id: 'US.13491208655302741918',
+      parent_user_id: 'US.ENT.13491208655302741919',
+      profile: { username: '@meta.bsuid.pinger' },
+    });
+
+    const parsed = parseWebhookEvents(payload);
+    const textMessage = parsed.textMessages[0];
+    expect(textMessage).toMatchObject({
+      senderId: 'US.13491208655302741918',
+      senderKind: 'bsuid',
+      bsuid: 'US.13491208655302741918',
+      parentBsuid: 'US.ENT.13491208655302741919',
+      username: 'meta.bsuid.pinger',
+    });
+    expect(textMessage).not.toHaveProperty('phoneNumber');
+    if (!textMessage) throw new Error('Expected a normalized text message');
+    expect(matchesTestSender(textMessage, 'US.13491208655302741918')).toBe(true);
+    expect(matchesTestSender(textMessage, '+1 555 111 1111')).toBe(false);
+  });
+
+  it('rejects a message without a valid phone or BSUID identity', () => {
+    const payload = JSON.parse(payloadWithMessage('wamid.invalid-sender')) as {
+      entry: Array<{
+        changes: Array<{
+          value: {
+            contacts: Array<{ wa_id?: string }>;
+            messages: Array<Record<string, unknown>>;
+          };
+        }>;
+      }>;
+    };
+    const value = payload.entry[0]?.changes[0]?.value;
+    const message = value?.messages[0];
+    const contact = value?.contacts[0];
+    if (!message || !contact) throw new Error('Expected test webhook data');
+
+    Object.assign(message, { from: 'not-a-phone' });
+    delete contact.wa_id;
+
+    const parsed = parseWebhookEvents(payload);
+    expect(parsed.textMessages).toHaveLength(0);
+    expect(parsed.invalidMessageCount).toBe(1);
+  });
+
+  it('echoes only the configured BSUID pinger without invoking booking services', async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>(
+      async () => new Response(null, { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { env } = makeEnv();
+    env.ENABLE_BSUID_PINGER_ECHO = 'true';
+    env.WHATSAPP_PHONE_NUMBER_ID = 'synthetic-phone-number';
+    env.WHATSAPP_ACCESS_TOKEN = 'synthetic-access-token';
+    env.WHATSAPP_GRAPH_API_VERSION = 'v25.0';
+    env.TEST_SENDER_ID = 'US.13491208655302741918';
+
+    const pending: Promise<unknown>[] = [];
+    const response = await worker.fetch(
+      signedPost(JSON.stringify(payloadWithBsuidPinger('wamid.bsuid-pinger'))),
+      env,
+      { waitUntil: (promise) => pending.push(promise) },
+    );
+    await Promise.all(pending);
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(
+      'https://graph.facebook.com/v25.0/synthetic-phone-number/messages',
+    );
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      recipient: 'US.13491208655302741918',
+      text: { body: 'Prueba BSUID recibida correctamente.' },
+    });
+    expect(JSON.parse(String(init?.body))).not.toHaveProperty('to');
+  });
+
+  it('keeps the BSUID pinger disabled unless explicitly enabled', async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    const { env } = makeEnv();
+
+    const response = await worker.fetch(
+      signedPost(
+        JSON.stringify(
+          payloadWithBsuidPinger('wamid.bsuid-pinger-disabled'),
+        ),
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not use the test pinger path when its phone number is available', async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    const { env } = makeEnv();
+    env.ENABLE_BSUID_PINGER_ECHO = 'true';
+    env.WHATSAPP_PHONE_NUMBER_ID = 'synthetic-phone-number';
+    env.WHATSAPP_ACCESS_TOKEN = 'synthetic-access-token';
+    env.WHATSAPP_GRAPH_API_VERSION = 'v25.0';
+    const payload = payloadWithBsuidPinger('wamid.bsuid-pinger-has-phone');
+    const value = payload.entry[0]?.changes[0]?.value;
+    const message = value?.messages[0];
+    const contact = value?.contacts[0];
+    if (!message || !contact) throw new Error('Expected test webhook data');
+    Object.assign(message, { from: '15551111111' });
+    Object.assign(contact, { wa_id: '15551111111' });
+
+    const response = await worker.fetch(
+      signedPost(JSON.stringify(payload)),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('answers Meta subscription verification only with the configured token', async () => {
@@ -341,7 +524,7 @@ describe('Cloudflare webhook viability spike', () => {
                 messages: [
                   {
                     id: 'wamid.synthetic-interactive',
-                    from_user_id: 'US.synthetic-user',
+                    from_user_id: 'US.syntheticuser',
                     timestamp: '1794500000',
                     type: 'interactive',
                     interactive: {

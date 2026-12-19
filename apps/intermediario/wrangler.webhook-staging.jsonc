@@ -18,7 +18,8 @@
     ]
   },
   "vars": {
-    "WHATSAPP_GRAPH_API_VERSION": "v25.0"
+    "WHATSAPP_GRAPH_API_VERSION": "v25.0",
+    "ENABLE_BSUID_PINGER_ECHO": "false"
   },
   "triggers": {
     "crons": ["17 3 * * *"]

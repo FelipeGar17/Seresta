@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type {
   ConfiguracionNegocio,
   Service,
-} from '../../../src/core/types.js';
+} from '../../../packages/core/src/types.js';
 import {
   validateAppointmentAvailability,
   type AppointmentAvailabilityInput,
-} from '../../../src/core/booking/appointment-availability.js';
-import { buildReservationSummary } from '../../../src/core/booking/reservation-summary.js';
+} from '../../../packages/core/src/booking/appointment-availability.js';
+import { buildReservationSummary } from '../../../packages/core/src/booking/reservation-summary.js';
 import {
   combineDateAndTime,
   getBusinessDateOnly,
-} from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/time/business-time.js';
 
 const dateOnly = (value: string): Date => {
   const [year, month, day] = value.split('-').map(Number);

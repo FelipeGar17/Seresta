@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
 import {
   buildReservationSummary,
   formatReservationSummary,
-} from '../../../src/core/booking/reservation-summary.js';
+} from '../../../packages/core/src/booking/reservation-summary.js';
 
 const business = (): ConfiguracionNegocio =>
   parseBusinessConfig({

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { ServiceCatalogEntry } from '../../../src/core/types.js';
+import type { ServiceCatalogEntry } from '../../../packages/core/src/types.js';
 import {
   matchService,
   normalizeServiceName,
-} from '../../../src/core/nlp/service-matcher.js';
+} from '../../../packages/core/src/nlp/service-matcher.js';
 
 const catalog: ServiceCatalogEntry[] = [
   { id: 'srv-1', name: 'Corte de cabello' },

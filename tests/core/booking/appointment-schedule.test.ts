@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
 import {
   DEFAULT_APPOINTMENT_INTERVAL_MINUTES,
   doTimeIntervalsOverlap,
@@ -8,11 +8,11 @@ import {
   getBlockCount,
   getScheduleStartTimes,
   isStartAlignedWithSegment,
-} from '../../../src/core/booking/appointment-schedule.js';
+} from '../../../packages/core/src/booking/appointment-schedule.js';
 import {
   combineDateAndTime,
   getBusinessDateOnly,
-} from '../../../src/core/time/business-time.js';
+} from '../../../packages/core/src/time/business-time.js';
 
 const dateOnly = (value: string): Date => {
   const [year, month, day] = value.split('-').map(Number);

@@ -79,25 +79,27 @@ configuración de negocio.
 
 ## Mapa del proyecto
 
-### Punto de entrada y conectores
+### Punto de entrada y conectores (Seresta Local — `apps/local/`)
 
-- [`src/index.ts`](./src/index.ts): composición del runtime Local; carga
+- [`apps/local/src/index.ts`](./apps/local/src/index.ts): composición del runtime Local; carga
   configuración, inicia Google Calendar/SQLite/WhatsApp Web, recupera mensajes pendientes y hace mantenimiento.
-- [`src/config/`](./src/config/): carga y valida la configuración local del
+- [`packages/core/src/config/`](./packages/core/src/config/): carga y valida la configuración del
   negocio.
-- [`src/connectors/whatsapp/whatsapp-connector.ts`](./src/connectors/whatsapp/whatsapp-connector.ts):
+- [`packages/core/src/messaging/whatsapp-connector.ts`](./packages/core/src/messaging/whatsapp-connector.ts):
   contrato neutral del conector de mensajería.
-- [`src/connectors/whatsapp/whatsapp-web-connector.ts`](./src/connectors/whatsapp/whatsapp-web-connector.ts):
+- [`apps/local/src/connectors/whatsapp/whatsapp-web-connector.ts`](./apps/local/src/connectors/whatsapp/whatsapp-web-connector.ts):
   adaptador Local de `whatsapp-web.js`, `LocalAuth`, QR y ciclo de vida.
-- [`src/connectors/google-calendar/`](./src/connectors/google-calendar/):
+- [`apps/local/src/connectors/google-calendar/`](./apps/local/src/connectors/google-calendar/):
   OAuth local y adaptador de Google Calendar.
-- [`src/runtime/`](./src/runtime/): composición reutilizable del runtime Local
+- [`apps/local/src/storage/`](./apps/local/src/storage/): persistencia SQLite
+  exclusiva de Seresta Local.
+- [`apps/local/src/runtime/`](./apps/local/src/runtime/): composición reutilizable del runtime Local
   (`createLocalRuntime`, rutas inyectables `AppPaths` y eventos de ciclo de
   vida) compartida entre CLI y escritorio.
-- [`src/desktop/`](./src/desktop/): aplicación de escritorio Electron para
+- [`apps/local/src/desktop/`](./apps/local/src/desktop/): aplicación de escritorio Electron para
   Seresta Local (`main/`, `preload/`, `shared/ipc.ts` y `renderer/`), sin
   lógica de negocio:
-  - [`src/desktop/renderer/`](./src/desktop/renderer/): UI modular en Preact +
+  - [`apps/local/src/desktop/renderer/`](./apps/local/src/desktop/renderer/): UI modular en Preact +
     TypeScript estricto (`tsconfig.json` propio, cero `any`) empaquetada
     localmente con `esbuild` ([`scripts/build-desktop-renderer.mjs`](./scripts/build-desktop-renderer.mjs))
     bajo CSP estricta `'self'`. Incluye menú lateral colapsable de 5 vistas
@@ -107,31 +109,30 @@ configuración de negocio.
     interactivo paso a paso (`Driver.js`) e icono de ventana Windows
     (`seresta-app-icon.ico`).
 
-### Núcleo conversacional y reservas
+### Núcleo conversacional y reservas (`packages/core/`)
 
-- [`src/core/conversation/coordinator.ts`](./src/core/conversation/coordinator.ts):
+- [`packages/core/src/conversation/coordinator.ts`](./packages/core/src/conversation/coordinator.ts):
   carga la conversación, analiza el mensaje, decide qué flujo atender y
   persiste el turno.
-- [`src/core/conversation/booking-flow.ts`](./src/core/conversation/booking-flow.ts):
+- [`packages/core/src/conversation/booking-flow.ts`](./packages/core/src/conversation/booking-flow.ts):
   borrador, captura de datos y confirmación de reserva.
-- [`src/core/conversation/availability-inquiry-flow.ts`](./src/core/conversation/availability-inquiry-flow.ts):
+- [`packages/core/src/conversation/availability-inquiry-flow.ts`](./packages/core/src/conversation/availability-inquiry-flow.ts):
   consulta de disponibilidad independiente, sin crear una reserva.
-- [`src/core/conversation/cancellation-flow.ts`](./src/core/conversation/cancellation-flow.ts):
+- [`packages/core/src/conversation/cancellation-flow.ts`](./packages/core/src/conversation/cancellation-flow.ts):
   selección y cancelación de citas confirmadas.
-- [`src/core/conversation/catalog-reply.ts`](./src/core/conversation/catalog-reply.ts),
-  [`entry-replies.ts`](./src/core/conversation/entry-replies.ts),
-  [`courtesy-flow.ts`](./src/core/conversation/courtesy-flow.ts) y
-  [`post-confirmation-flow.ts`](./src/core/conversation/post-confirmation-flow.ts):
+- [`packages/core/src/conversation/catalog-reply.ts`](./packages/core/src/conversation/catalog-reply.ts),
+  [`entry-replies.ts`](./packages/core/src/conversation/entry-replies.ts),
+  [`courtesy-flow.ts`](./packages/core/src/conversation/courtesy-flow.ts) y
+  [`post-confirmation-flow.ts`](./packages/core/src/conversation/post-confirmation-flow.ts):
   catálogo, bienvenida/entrada, cortesía y respuesta posterior a confirmar.
-- [`src/core/conversation/turn-utils.ts`](./src/core/conversation/turn-utils.ts):
+- [`packages/core/src/conversation/turn-utils.ts`](./packages/core/src/conversation/turn-utils.ts):
   contexto conversacional y respuestas cortas.
-- [`src/core/booking/`](./src/core/booking/): ingreso de la solicitud,
+- [`packages/core/src/booking/`](./packages/core/src/booking/): ingreso de la solicitud,
   resolución de servicio, validación de horarios, reglas de disponibilidad y
   agenda.
-- [`src/core/reservations/`](./src/core/reservations/): contratos y
-  repositorios de reservas; [`src/core/storage/`](./src/core/storage/):
-  persistencia SQLite local.
-- [`src/core/time/business-time.ts`](./src/core/time/business-time.ts): fuente
+- [`packages/core/src/reservations/`](./packages/core/src/reservations/): contratos y
+  repositorios de reservas en memoria (SQLite vive en [`apps/local/src/storage/`](./apps/local/src/storage/)).
+- [`packages/core/src/time/business-time.ts`](./packages/core/src/time/business-time.ts): fuente
   de verdad para fecha calendario, hora, zona horaria y combinación de fecha
   con hora.
 
@@ -258,14 +259,14 @@ producción.
 
 ```powershell
 npm run build:desktop
-npx vitest run tests/desktop
+npx vitest run tests/local/desktop
 npm run desktop:dev
 ```
 
 - `npm run build:desktop` compila el proceso principal/núcleo (`tsc`), valida
-  tipos estrictos del renderer (`tsc -p src/desktop/renderer/tsconfig.json`) y
+  tipos estrictos del renderer (`tsc -p apps/local/src/desktop/renderer/tsconfig.json`) y
   empaqueta localmente la interfaz Preact + CSS + assets (`.webp`, `.svg`,
-  `.webm`, `.ico`) en `dist/src/desktop/renderer/` mediante
+  `.webm`, `.ico`) en `dist/apps/local/src/desktop/renderer/` mediante
   [`scripts/build-desktop-renderer.mjs`](./scripts/build-desktop-renderer.mjs).
 - `npm run desktop:dev` compila y abre la app con `SERESTA_DESKTOP_SIMULATE=1`
   (runtime simulado, sin WhatsApp/Calendar reales) para probar:
@@ -322,7 +323,7 @@ El alcance, casos de uso, decisiones pendientes y fases entregables de Seresta
 Intermediario están en
 [PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md](./PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md).
 La prueba técnica aislada de Cloudflare de la Fase 1 está documentada en
-[spikes/cloudflare-viability/README.md](./spikes/cloudflare-viability/README.md).
+[apps/intermediario/README.md](./apps/intermediario/README.md).
 Este README describe cómo orientarse en el código existente; el plan describe
 el producto alojado que todavía se debe construir.
 

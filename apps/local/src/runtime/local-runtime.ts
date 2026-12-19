@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadBusinessConfig } from '../config/load-config.js';
+import { loadBusinessConfig } from '../../../../packages/core/src/config/load-config.js';
 import {
   CalendarAccessError,
   GoogleCalendarConnector,
@@ -8,16 +8,16 @@ import {
   type CalendarMetadataReader,
 } from '../connectors/google-calendar/google-calendar-connector.js';
 import { resolveGoogleCalendarAuthPaths } from '../connectors/google-calendar/google-calendar-auth.js';
-import type { WhatsAppConnector } from '../connectors/whatsapp/whatsapp-connector.js';
+import type { WhatsAppConnector } from '../../../../packages/core/src/messaging/whatsapp-connector.js';
 import { WhatsAppWebConnector } from '../connectors/whatsapp/whatsapp-web-connector.js';
-import { ConversationCoordinator } from '../core/conversation/coordinator.js';
-import { IncomingMessageProcessor } from '../core/messaging/incoming-message-processor.js';
+import { ConversationCoordinator } from '../../../../packages/core/src/conversation/coordinator.js';
+import { IncomingMessageProcessor } from '../../../../packages/core/src/messaging/incoming-message-processor.js';
 import {
   purgeCancelledReservations,
   purgeStalePendingReservations,
-} from '../core/reservations/reservation-retention.js';
-import { openSqliteStorage, type SqliteStorage } from '../core/storage/sqlite-storage.js';
-import type { ConfiguracionNegocio } from '../core/types.js';
+} from '../../../../packages/core/src/reservations/reservation-retention.js';
+import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite-storage.js';
+import type { ConfiguracionNegocio } from '../../../../packages/core/src/types.js';
 import { DEFAULT_APP_PATHS, resolveAppPaths, type AppPaths } from './app-paths.js';
 
 function traceStartup(step: string): void {

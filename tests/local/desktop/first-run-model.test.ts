@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
 import {
   createEmptyBarberDraft,
   createEmptyServiceDraft,
   createEmptyWeeklyHours,
-} from '../../src/desktop/renderer/config-model.js';
-import type { BusinessFormDraft } from '../../src/desktop/renderer/config-model.js';
+} from '../../../apps/local/src/desktop/renderer/config-model.js';
+import type { BusinessFormDraft } from '../../../apps/local/src/desktop/renderer/config-model.js';
 import {
   FIRST_RUN_STEPS,
   QUICK_SERVICE_PRESETS,
@@ -22,7 +22,7 @@ import {
   validateHoursStep,
   validateServicesStep,
   validateTeamStep,
-} from '../../src/desktop/renderer/first-run.js';
+} from '../../../apps/local/src/desktop/renderer/first-run.js';
 
 function validDraft(): BusinessFormDraft {
   const draft = createFirstRunDraft();

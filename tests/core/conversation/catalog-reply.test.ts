@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { analyzeMessage } from '../../../src/core/nlp/message-analysis.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { analyzeMessage } from '../../../packages/core/src/nlp/message-analysis.js';
 import {
   buildCatalogReply,
   isCatalogIntent,
   type CatalogIntent,
-} from '../../../src/core/conversation/catalog-reply.js';
+} from '../../../packages/core/src/conversation/catalog-reply.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');
 

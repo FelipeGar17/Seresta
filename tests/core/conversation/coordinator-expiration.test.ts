@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
 import {
   CONVERSATION_TTL_MINUTES,
   ConversationCoordinator,
-} from '../../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
-import { MemoryReservationRepository } from '../../../src/core/reservations/memory-reservation-repository.js';
+} from '../../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../../packages/core/src/conversation/memory-store.js';
+import { MemoryReservationRepository } from '../../../packages/core/src/reservations/memory-reservation-repository.js';
 import { withDefaultBarber } from './barber-test-config.js';
 
 const start = new Date('2026-10-15T15:00:00.000Z');

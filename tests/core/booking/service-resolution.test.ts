@@ -4,8 +4,8 @@ import type {
   Service,
   ServiceCatalogEntry,
   ServiceMatch,
-} from '../../../src/core/types.js';
-import { resolveServiceMatch } from '../../../src/core/booking/service-resolution.js';
+} from '../../../packages/core/src/types.js';
+import { resolveServiceMatch } from '../../../packages/core/src/booking/service-resolution.js';
 
 const createService = (overrides: Partial<Service> = {}): Service => ({
   id: 'srv-corte',

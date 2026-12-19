@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfiguracionNegocio } from '../../../src/core/types.js';
+import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
 import {
   getAvailabilityReply,
   getFieldPrompt,
   getScheduleRejectionReply,
   getUnrecognizedFieldReply,
-} from '../../../src/core/conversation/booking-replies.js';
+} from '../../../packages/core/src/conversation/booking-replies.js';
 import {
   OPTION_SELECTION_INSTRUCTION,
   parseOptionSelection,
-} from '../../../src/core/conversation/offered-options.js';
+} from '../../../packages/core/src/conversation/offered-options.js';
 
 const business: ConfiguracionNegocio = {
   businessId: 'business-1',

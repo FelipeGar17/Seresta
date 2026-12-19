@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../packages/core/src/conversation/coordinator.js';
+import { MemoryConversationStore } from '../../../packages/core/src/conversation/memory-store.js';
 import { withDefaultBarber } from './barber-test-config.js';
 
 const now = new Date('2026-10-15T15:00:00.000Z');

@@ -3,12 +3,12 @@ import type {
   ConversationMessage,
   Identifier,
   ReservationData,
-} from '../types.js';
+} from '../../../../packages/core/src/types.js';
 import {
   initializeSqliteSchema,
   type SqliteDatabase,
-} from '../storage/sqlite-schema.js';
-import type { ConversationStore } from './store.js';
+} from './sqlite-schema.js';
+import type { ConversationStore } from '../../../../packages/core/src/conversation/store.js';
 
 type SerializedConversation = Omit<
   Conversation,

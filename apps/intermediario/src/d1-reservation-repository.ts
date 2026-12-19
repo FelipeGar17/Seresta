@@ -1,8 +1,8 @@
-import type { Identifier, Reservation } from '../../../src/core/types.js';
+import type { Identifier, Reservation } from '../../../packages/core/src/types.js';
 import {
   isSamePendingReservation,
   type ReservationRepository,
-} from '../../../src/core/reservations/reservation-repository.js';
+} from '../../../packages/core/src/reservations/reservation-repository.js';
 import type { D1Database } from './index.js';
 
 type SerializedReservation = Omit<

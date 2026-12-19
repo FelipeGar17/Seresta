@@ -4,8 +4,8 @@ import {
   getPendingReservationFields,
   isReservationReadyForConfirmation,
   mergeReservationData,
-} from '../../../src/core/conversation/reservation-progress.js';
-import type { ReservationData } from '../../../src/core/types.js';
+} from '../../../packages/core/src/conversation/reservation-progress.js';
+import type { ReservationData } from '../../../packages/core/src/types.js';
 
 const requestedDate = new Date('2026-10-23T00:00:00.000Z');
 const otherRequestedDate = new Date('2026-10-24T00:00:00.000Z');

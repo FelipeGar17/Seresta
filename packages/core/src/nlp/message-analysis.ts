@@ -3,7 +3,7 @@ import type {
   ExtractedEntities,
   ServiceCatalogEntry,
 } from '../types.js';
-import { assertValidatedBusinessConfig } from '../../config/load-config.js';
+import { assertValidatedBusinessConfig } from '../config/load-config.js';
 import {
   detectIntentDetailed,
   type DetailedIntentDetection,

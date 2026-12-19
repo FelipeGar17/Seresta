@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryConversationStore } from '../../../src/core/conversation/memory-store.js';
-import type { Conversation } from '../../../src/core/types.js';
+import { MemoryConversationStore } from '../../../packages/core/src/conversation/memory-store.js';
+import type { Conversation } from '../../../packages/core/src/types.js';
 
 const createConversation = (
   overrides: Partial<Conversation> = {},

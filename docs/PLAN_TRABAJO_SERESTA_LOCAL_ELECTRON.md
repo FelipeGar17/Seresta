@@ -47,17 +47,17 @@ Entregar Seresta Local como aplicación de escritorio para Windows que:
   referencien; de lo contrario, conservar el registro archivado. Las claves
   foráneas pueden eliminar en cascada datos de configuración dependientes, pero
   deben proteger las reservas históricas y sus referencias externas.
-- No tocar NLP ni flujos conversacionales (`src/core/nlp/`,
-  `src/core/conversation/`): los trabaja otro agente.
+- No tocar NLP ni flujos conversacionales (`packages/core/src/nlp/`,
+  `packages/core/src/conversation/`): los trabaja otro agente.
 - No eliminar ni degradar `whatsapp-web.js`, `LocalAuth` ni la bandeja SQLite.
 
 ### Modularidad
-- `src/core/` no importa Electron, WhatsApp, `googleapis`, SQLite ni rutas del SO.
-- Electron vive en un módulo propio (propuesta: `src/desktop/` con
+- `packages/core/src/` no importa Electron, WhatsApp, `googleapis`, SQLite ni rutas del SO.
+- Electron vive en un módulo propio (`apps/local/src/desktop/` con
   `main/`, `preload/`, `renderer/`), sin lógica de negocio.
-- El runtime se **reutiliza**, no se duplica: extraer de `src/index.ts` una
-  función de composición (`createLocalRuntime(options)`) con
-  `start()`/`stop()`/eventos de estado, y que `src/index.ts` y Electron la usen.
+- El runtime se **reutiliza**, no se duplica: `createLocalRuntime(options)` en
+  `apps/local/src/runtime/local-runtime.ts` expone `start()`/`stop()`/eventos; lo usan
+  `apps/local/src/index.ts` y el escritorio.
 - Rutas (config, SQLite, sesión, tokens, logs) llegan por parámetro/opciones, no
   por `process.cwd()` ni constantes dentro de conectores.
 - TypeScript estricto, ESM, imports con extensión `.js`; sin `any`, capturas
@@ -451,20 +451,75 @@ validaciones ejecutadas, pendientes)_
   - **Validaciones ejecutadas:** `npx vitest run tests/desktop/first-run-model.test.ts` (9 pruebas) ✅; `npx vitest run tests/desktop tests/connectors/google-calendar --maxWorkers=4` (33 pruebas) ✅; suite completa `npx vitest run --maxWorkers=4` (66 archivos, 991 pruebas) ✅; `npm run build` ✅; `npm run build:desktop` ✅; `git diff --check` ✅. No se ejecutaron WhatsApp/Calendar reales.
   - **Nota:** la importación/migración de una instalación previa a `userData` no se incluyó aquí; queda para Fase 5.
 
+- **2026-12-18 - Fase 5 (inicio: rutas userData, migración legacy y versionado SQLite)**
+  - **Qué se hizo:** (1) **Rutas de escritorio en `userData`**: nuevo `apps/local/src/desktop/main/desktop-paths.ts` resuelve rutas por defecto bajo `app.getPath('userData')` (`config/negocio.json`, `data/appointments.sqlite`, `google-auth/`, `whatsapp-auth/`, `logs/`) y respeta overrides por env (`BUSINESS_CONFIG_PATH`, `SQLITE_DATABASE_PATH`, `GOOGLE_AUTH_DIR`, `WHATSAPP_AUTH_DIR`). `main.ts` y `DesktopRuntimeService` usan esas rutas para config, runtime, Google auth y Calendar. (2) **Migración legacy segura**: al iniciar desktop, si el destino en `userData` está vacío y existe dato legacy en cwd, copia (nunca mueve, nunca sobrescribe) config/BD/sesión WhatsApp/auth Google; registra resultado en consola. (3) **SQLite versionado**: `sqlite-schema.ts` aplica migraciones por `PRAGMA user_version` (v1 base), preserva datos y falla con mensaje claro si la BD es más nueva que la app; `sqlite-storage.ts` activa `foreign_keys` por conexión y crea respaldo `.before-migration-*.bak` (incluye WAL/SHM) solo cuando una BD existente requiere migración.
+  - **Archivos:** `apps/local/src/desktop/main/desktop-paths.ts`, `apps/local/src/desktop/main/main.ts`, `apps/local/src/desktop/main/desktop-runtime-service.ts`, `apps/local/src/storage/sqlite-schema.ts`, `apps/local/src/storage/sqlite-storage.ts`, `tests/local/desktop/desktop-paths.test.ts`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`.
+  - **Validaciones ejecutadas:** `npx vitest run tests/local/desktop/desktop-paths.test.ts` (3 pruebas) ✅; `npx vitest run tests/local --maxWorkers=4` (12 archivos, 73 pruebas) ✅; suite completa `npx vitest run --maxWorkers=4` (68 archivos, 995 pruebas) ✅; `npm run build` ✅; `npm run build:desktop` ✅. No se ejecutó Electron/WhatsApp/Calendar real.
+  - **Pendiente Fase 5:** UI/flujo explícito de “ofrecer migración” con resumen visible al usuario (hoy copia automática segura cuando destino está vacío); exportación/restauración manual desde UI; backups automáticos antes de actualizar app (updater); diagnóstico/logs endurecidos; decisión de empaquetado/instalador/firma.
+
+- **2026-12-18 - Fase 5 (multi-rubro UI, según contrato del Núcleo)**
+  - **Qué se hizo:** se integró el soporte multi-rubro en la UI de escritorio sin romper `barberId` ni configs existentes: (1) `config-model` lee/guarda `tipoNegocio` y `etiquetaProfesional` (con compatibilidad `businessType/staffLabel`); (2) `FirstRunWizard` y `ConfigView` permiten elegir tipo de negocio y, para “Otro”, definir etiqueta singular/plural; el wizard precarga servicios sugeridos del perfil cuando los servicios aún son los predeterminados; (3) `Sidebar`, `DashboardView` y `BarbersView` muestran la etiqueta dinámica del equipo (`barberos/estilistas/manicuristas/profesionales`, etc.) en labels visibles; (4) se añadió `business-profile-ui.ts` en renderer (copia UI alineada con `packages/core/src/config/business-profiles.ts` porque el tsconfig del renderer no incluye core).
+  - **Archivos:** `apps/local/src/desktop/renderer/business-profile-ui.ts`, `apps/local/src/desktop/renderer/config-model.ts`, `apps/local/src/desktop/renderer/components/FirstRunWizard.tsx`, `apps/local/src/desktop/renderer/views/ConfigView.tsx`, `apps/local/src/desktop/renderer/components/Sidebar.tsx`, `apps/local/src/desktop/renderer/views/DashboardView.tsx`, `apps/local/src/desktop/renderer/views/BarbersView.tsx`, `apps/local/src/desktop/renderer/App.tsx`, `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`.
+  - **Validaciones ejecutadas:** `npm run build:desktop` ✅; `npm run build` ✅; `npx vitest run tests/local/desktop/first-run-model.test.ts` (9 pruebas) ✅; suite completa `npx vitest run --maxWorkers=4` (71 archivos, 1017 pruebas) ✅. No se ejecutó Electron/WhatsApp/Calendar real.
+  - **Nota:** no se renombró `barberId` ni se modificó `packages/core`; la fuente canónica de perfiles sigue siendo el núcleo.
+
 ### Estado para retomar
 
 - **Completado:** Fases 0-3 base; Fase 4 funcionalmente cerrada. Multi-barbero (config/modelo/UI), provisionamiento calendarios, cierres/horarios/servicios por barbero, runtime verificación por barbero (con aviso `calendar-missing` y sin recreación automática), errores Calendar accionables, flujo guiado de calendario eliminado/sin acceso, OAuth in-app backend (PKCE+state+loopback, connect/disconnect/status, invalid_grant, safeStorage transición CLI/desktop), soporte multi-intervalos, UI conexiones Google, gestión de calendarios (vincular existente/desvincular en UI; crear faltantes; backend rename/delete conservado), backup automático de config (5 últimos), asistente guiado de primera ejecución. Validación manual: Pruebas 1-3 del flujo de calendarios ✅.
 - **Falta para cerrar Fase 4 (solo pendientes manuales/no bloqueantes, movidos según acuerdo):** (1) Prueba 4 manual (cancelar por WhatsApp una cita confirmada tras cambiar calendario) → pendiente para Fase 7/piloto; (2) prueba manual opcional de `invalid_grant` → pendiente no prioritario; (3) E2E manual autorizado (2 barberos misma hora / mismo barbero rechazado, reauth) → pendiente para Fase 7/piloto. La migración/importación a `userData` queda para Fase 5. Pulido UI y nota de coordinación `barberId` se dan por cerrados.
-- **Fase 5 después de cerrar 4:** migración/backups/`userData`, logs/diagnóstico endurecido, empaquetado/instalador/actualizaciones/firma.
-- **Comercialización/licenciamiento (decisión actualizada 15/12/2026, fase futura post-MVP):** mantener el motor ejecutándose **localmente** en la v1 de Seresta Local (no migrar el motor al Worker por ahora; usar el Worker únicamente para validación de licencia online con gracia offline, dejando el motor remoto como evaluación futura si se requiere mayor control antipiratería o actualizaciones instantáneas). Modelo orientado a **licencia accesible mensual o anual** (referencia orientativa: COP 19.900–24.900/mes o ~COP 149.000/año) con actualizaciones incluidas y soporte remoto estándar acotado en horario laboral (transparentando que usa WhatsApp Web y requiere PC encendido; soporte 24/7 o cambios de infraestructura quedan fuera). Registrar como idea futura post-MVP la lectura/verificación de pagos electrónicos. Definir luego proveedor de pago, distribución del instalador, clave firmada (ej. Ed25519) ligada a instalación/equipo, revocación/reemisión y política de reembolsos/cambio de PC. No usar DRM frágil; combinar instalador firmado (Fase 6) + activación de licencia como fase separada.
+- **Fase 5 (en curso):** base implementada (rutas `userData` por defecto + migración legacy automática segura + SQLite versionado con respaldo antes de migrar + selector/etiquetas multi-rubro en UI). Falta: UI de migración con resumen/decisión explícita, exportación/restauración manual, backup antes de actualizar, logs/diagnóstico endurecido, empaquetado/instalador/actualizaciones/firma.
+
+#### Handoff para bloque UI (Fase 5)
+
+- **Rutas UI (renderer):** `apps/local/src/desktop/renderer/App.tsx`, `views/` (`DashboardView.tsx`, `BarbersView.tsx`, `ConfigView.tsx`, `ConnectionsView.tsx`, `HelpView.tsx`), `components/` (`FirstRunWizard.tsx`, `Sidebar.tsx`, etc.), `config-model.ts`, `first-run.ts`, `business-profile-ui.ts`, `api.ts`, `status-copy.ts`, `styles/`.
+- **Rutas main/preload/IPC:** `apps/local/src/desktop/main/main.ts`, `apps/local/src/desktop/main/desktop-runtime-service.ts`, `apps/local/src/desktop/main/desktop-paths.ts`, `apps/local/src/desktop/preload/preload.cjs`, `apps/local/src/desktop/shared/ipc.ts`.
+- **Backend ya listo (usar, no reimplementar):** resolución de rutas userData + migración legacy segura en `desktop-paths.ts` (`resolveDesktopAppPaths`, `migrateLegacyDesktopData`, `MigrationReport`); backups de config en `config-service.ts` (`backups/`, últimos 5); backup de BD antes de migración SQLite en `storage/sqlite-storage.ts`; diagnóstico exportable en `diagnostics.ts`/IPC `diagnostics:export`.
+- **Conocimiento previo:** la migración legacy actual es automática y segura (copia, no mueve, no sobrescribe; solo si destino vacío; rutas con env override se omiten). El plan pide además UI con resumen/decisión explícita. No tocar `packages/core` (salvo coordinación). No renombrar `barberId`. Validar con `npm run build:desktop` y pruebas `tests/local/desktop`.
+- **Comercialización/licenciamiento (decisión actualizada 15/12/2026, fase futura post-MVP):** mantener el motor ejecutándose **localmente** en la v1 de Seresta Local (no migrar el motor al Worker por ahora; usar el Worker únicamente para validación de licencia online con gracia offline, dejando el motor remoto como evaluación futura si se requiere mayor control antipiratería o actualizaciones instantáneas). Modelo orientado a **licencia accesible mensual o anual** (referencia orientativa: COP 19.900-24.900/mes o ~COP 149.000/año) con actualizaciones incluidas y soporte remoto estándar acotado en horario laboral (transparentando que usa WhatsApp Web y requiere PC encendido; soporte 24/7 o cambios de infraestructura quedan fuera). Registrar como idea futura post-MVP la lectura/verificación de pagos electrónicos. Definir luego proveedor de pago, distribución del instalador, clave firmada (ej. Ed25519) ligada a instalación/equipo, revocación/reemisión y política de reembolsos/cambio de PC. No usar DRM frágil; combinar instalador firmado (Fase 6) + activación de licencia como fase separada.
 - **Tradeoff tokens (IMPORTANTE):** transición mantiene `tokens.json` para CLI; desktop usa `tokens.enc` cifrado. Antes de publicar: `SERESTA_DELETE_PLAIN_TOKENS=1` y validar solo `tokens.enc`.
-- **Límites de propiedad (AGENTS):** no tocar `src/core/nlp/` ni `src/core/conversation/` (salvo adaptadores sqlite heredados acordados); no tocar `spikes/` ni plan Intermediario. Zona compartida coordinar: `src/core/types.ts`, `src/config/load-config.ts`, contrato WhatsApp, `package.json`, `AGENTS.md`, `README.md`.
+- **Límites de propiedad (AGENTS, Etapa 2):** no tocar `packages/core/src/nlp/` ni `packages/core/src/conversation/`; no tocar `apps/intermediario/` ni `docs/PLAN_TRABAJO_SERESTA_INTERMEDIARIO.md`. Zona compartida coordinar: `packages/core/src/types.ts`, `packages/core/src/config/load-config.ts`, `packages/core/src/messaging/whatsapp-connector.ts`, `package.json`, `AGENTS.md`, `README.md`.
 - **Recordatorios:** no ejecutar WhatsApp/Calendar reales sin autorización explícita; no correr runtime y `tests/whatsapp-web/message-test.ts` en paralelo; revisar `git status --short` antes de editar.
+
+### Mapa de rutas actuales (guía rápida, Etapa 2)
+
+> Las entradas del registro anteriores al 2026-12-18 conservan rutas pre-Etapa-2 (`src/...`, `tests/runtime|desktop|connectors`) como historial; el código real está en estas rutas.
+
+| Área | Ruta actual |
+|---|---|
+| Runtime Local | `apps/local/src/runtime/local-runtime.ts`, `apps/local/src/runtime/app-paths.ts` |
+| Entrada CLI/runtime | `apps/local/src/index.ts` |
+| Escritorio main/preload | `apps/local/src/desktop/main/`, `apps/local/src/desktop/preload/preload.cjs` |
+| Escritorio renderer | `apps/local/src/desktop/renderer/` (vistas en `views/`, componentes en `components/`, modelo en `config-model.ts`, asistente en `first-run.ts` + `components/FirstRunWizard.tsx`) |
+| IPC compartido | `apps/local/src/desktop/shared/ipc.ts` |
+| Conectores Local | `apps/local/src/connectors/whatsapp/`, `apps/local/src/connectors/google-calendar/` |
+| Storage SQLite Local | `apps/local/src/storage/` |
+| Consolas/manual | `apps/local/src/console/` |
+| Pruebas Local | `tests/local/` (`desktop/`, `runtime/`, `connectors/`, `google-calendar/`) |
+| Núcleo puro (solo lectura/coordinar) | `packages/core/src/` |
+| Pruebas núcleo/arquitectura | `tests/core/`, `tests/architecture/` |
+| Docs de esta línea | `docs/PLAN_TRABAJO_SERESTA_LOCAL_ELECTRON.md`, `docs/local-desktop/` |
 
 ### Prevenciones y decisiones de coordinación (orquestador)
 
-- **Frontera con el Núcleo (`src/core/`):** la auditoría end-to-end de `barberId` en el Núcleo ya cerró el 06/12/2026 (incluyendo el uso de `getBarberForExistingReservation` en `cancellation-flow.ts`). Mantener vigente la regla estricta de no editar `src/core/nlp/` ni `src/core/conversation/` desde el frente Local.
-- **Deuda técnica en `src/config/load-config.ts`:** el refactor de `parseClosures` parametrizado sin `any` ya quedó resuelto el 08/12/2026 (`load-config.test.ts` 26/26 OK).
+- **Etapa 2 completada (18/12/2026):** el código de Seresta Local ahora vive en
+  `apps/local/src/` (incluidos los 5 adaptadores SQLite en
+  `apps/local/src/storage/`), sus pruebas en `tests/local/` y el núcleo puro en
+  `packages/core/src/`. Usar las nuevas rutas al retomar la Fase 5.
+- **Soporte multi-rubro en UI (asignado a Fase 5, tras contrato del Núcleo — 18/12/2026):**
+  cuando el agente del Núcleo publique
+  `packages/core/src/config/business-profiles.ts` y
+  `tipoNegocio`/`etiquetaProfesional` en `types.ts` y `load-config.ts`:
+  (1) agregar selector de «Tipo de negocio» (Barbería, Peluquería/Estilistas,
+  Uñas, Estética/Spa, Odontología, Consultorio/Salud, Otro con etiqueta
+  personalizada singular/plural) en `FirstRunWizard.tsx` y `ConfigView.tsx`,
+  precargando servicios sugeridos editables del perfil;
+  (2) adaptar las etiquetas visibles de `Sidebar.tsx`, `BarbersView.tsx` y
+  `DashboardView.tsx` para mostrar «Equipo» o la etiqueta dinámica del rubro en
+  lugar de «Barberos» fijo, sin renombrar `barberId` ni romper `negocio.json`
+  previos.
+
+- **Frontera con el Núcleo (`packages/core/src/`):** la auditoría end-to-end de `barberId` en el Núcleo ya cerró el 06/12/2026 (incluyendo el uso de `getBarberForExistingReservation` en `cancellation-flow.ts`). Mantener vigente la regla estricta de no editar `packages/core/src/nlp/` ni `packages/core/src/conversation/` desde el frente Local.
+- **Deuda técnica en `packages/core/src/config/load-config.ts`:** el refactor de `parseClosures` parametrizado sin `any` ya quedó resuelto el 08/12/2026 (`tests/core/config/load-config.test.ts` 26/26 OK).
 - **Política de scope OAuth de Google Calendar (verificada con documentación oficial y aprobada por el PO):**
   - `https://www.googleapis.com/auth/calendar.app.created` permite CRUD completo de calendarios secundarios creados por la app y sus eventos, pero **no** permite llamar a `acl.insert` (compartir automáticamente por email) ni listar calendarios preexistentes.
   - Dado que el producto requiere crear calendarios por barbero y compartirlos automáticamente por ACL, se aprueba el uso de:
@@ -472,7 +527,7 @@ validaciones ejecutadas, pendientes)_
     - **`calendar.app.created` + `calendar.acls`** como alternativa más estrecha si el flujo solo administra calendarios creados por Seresta y los comparte por ACL (sin acceder al calendario personal del propietario).
   - Documentar el alcance elegido en el consentimiento de la UI y su impacto en la verificación OAuth de Google antes de superar los 100 usuarios.
 - **Árbol compartido y timeout en pruebas:** revisar `git status --short` antes de editar (Núcleo e Intermediario trabajan en paralelo en el mismo árbol); si `tests/core/conversation/coordinator.test.ts` presenta timeout intermitente en suite completa, comprobar con `npx vitest run --maxWorkers=4`.
-- **Navegador de WhatsApp (decisión Opción A):** aplicar en `src/connectors/whatsapp/whatsapp-web-connector.ts` y `src/desktop/main/desktop-runtime-service.ts`: usar `headless: true` por defecto en escritorio (dejando la ventana visible solo para modo diagnóstico) y detectar Microsoft Edge o Google Chrome instalado en el equipo (`executablePath`) con fallback seguro al Chromium empaquetado si no existen. Mantener `LocalAuth` en su perfil aislado (nunca el perfil personal del usuario) y conservar la apertura de Google Calendar en el navegador predeterminado del sistema (`shell.openExternal`).
+- **Navegador de WhatsApp (decisión Opción A):** aplicar en `apps/local/src/connectors/whatsapp/whatsapp-web-connector.ts` y `apps/local/src/desktop/main/desktop-runtime-service.ts`: usar `headless: true` por defecto en escritorio (dejando la ventana visible solo para modo diagnóstico) y detectar Microsoft Edge o Google Chrome instalado en el equipo (`executablePath`) con fallback seguro al Chromium empaquetado si no existen. Mantener `LocalAuth` en su perfil aislado (nunca el perfil personal del usuario) y conservar la apertura de Google Calendar en el navegador predeterminado del sistema (`shell.openExternal`).
 
 - **Tokens OAuth Google (transición desktop/CLI, IMPORTANTE):** en desktop los tokens se guardan cifrados con `safeStorage` en `.google_auth/tokens.enc` (preferido al cargar). Durante la fase de pruebas se mantiene también `tokens.json` plano para compatibilidad con CLI (`npm start` / `npm run calendar:auth`), por lo que se puede probar en ambos. **Antes de la primera versión pública**: activar limpieza del plano con `SERESTA_DELETE_PLAIN_TOKENS=1` (o hacer el borrado por defecto), verificar que desktop funcione solo con `tokens.enc`, y no distribuir `.google_auth/tokens.json`. Nunca subir tokens al repo.
 - **Política de baja/eliminación de barbero y calendario (aprobada por el PO):** siempre decisión explícita del dueño, nunca automática. (1) **Desactivar (archivar):** no borra el calendario ni sus eventos; deja de ofrecerlo para nuevas citas, conserva `googleCalendarId` para que las citas confirmadas sigan siendo cancelables y puede ofrecer opcionalmente revocar el acceso compartido (ACL) del barbero. (2) **Eliminar permanentemente:** primero comprobar citas futuras confirmadas y bloquear/exigir resolverlas antes de borrar; sin citas futuras, mostrar una opción explícita **desmarcada por defecto** para que el dueño elija conservar el calendario (recomendado) o eliminarlo definitivamente en Google Calendar (con advertencia de acción irreversible). Si existen reservas históricas en SQLite, conservar el registro archivado sin cascada destructiva.

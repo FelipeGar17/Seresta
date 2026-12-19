@@ -1,7 +1,7 @@
-import { parseBusinessConfig } from '../../../src/config/load-config.js';
-import { ConversationCoordinator } from '../../../src/core/conversation/coordinator.js';
-import { IncomingMessageProcessor } from '../../../src/core/messaging/incoming-message-processor.js';
-import { MemoryReservationCalendar } from '../../../src/core/reservations/memory-reservation-calendar.js';
+import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { ConversationCoordinator } from '../../../packages/core/src/conversation/coordinator.js';
+import { IncomingMessageProcessor } from '../../../packages/core/src/messaging/incoming-message-processor.js';
+import { MemoryReservationCalendar } from '../../../packages/core/src/reservations/memory-reservation-calendar.js';
 import { D1ConversationStore } from './d1-conversation-store.js';
 import { D1IncomingMessageStore } from './d1-incoming-message-store.js';
 import { D1ReservationRepository } from './d1-reservation-repository.js';

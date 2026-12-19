@@ -3,7 +3,7 @@ import {
   findRelatedServicePresets,
   SERVICE_PRESETS,
   suggestAliasesForServiceName,
-} from '../../../src/core/nlp/service-presets.js';
+} from '../../../packages/core/src/nlp/service-presets.js';
 
 describe('service presets', () => {
   it('incluye presets para barbería, peluquería, maquillaje, spa y uñas', () => {

@@ -29,6 +29,7 @@ import {
   getBusinessForBarber,
   getServicesForBarber,
 } from '../booking/barber-policy.js';
+import { getStaffLabel } from '../config/business-profiles.js';
 import type { ExistingAppointment } from '../booking/appointment-schedule.js';
 import type { ReservationCalendar } from '../reservations/reservation-calendar.js';
 import type { ReservationRepository } from '../reservations/reservation-repository.js';
@@ -303,8 +304,10 @@ export async function handleBookingFlow(
     CHANGE_INTENTS.has(intent),
     false,
     negatedChange,
+    business,
   );
   const hasUnspecifiedChange = requestedChange.fields.some((field) => {
+    if (field === 'barberId') return !intake.data.barberId;
     if (field === 'serviceId') return !intake.data.serviceId;
     if (field === 'requestedDate') return !intake.data.requestedDate;
     if (field === 'requestedTime') {
@@ -343,7 +346,7 @@ export async function handleBookingFlow(
     : { ...conversation.data };
 
   // Una respuesta sin prefijo solo es un nombre si el bot lo estaba pidiendo
-  // y el mensaje no se usó ya para elegir o cambiar de barbero en este turno.
+  // y el mensaje no se usó ya para elegir o cambiar de profesional en este turno.
   // Se reutiliza el texto corregido del análisis para no incorporar errores
   // ortográficos de cortesías al nombre.
   if (
@@ -469,6 +472,7 @@ async function handleConfirmationTurn(
     acceptsIncomingData,
     expectsField,
     detection.negatedIntents.includes('reschedule-appointment'),
+    business,
   );
 
   if (change.fields.length > 0) {
@@ -494,7 +498,7 @@ async function handleConfirmationTurn(
   }
 
   if (change.asksForField || detection.intent === 'reschedule-appointment') {
-    return askForChangeField(conversation, message, now);
+    return askForChangeField(conversation, business, message, now);
   }
 
   return handleUnexpectedConfirmation(
@@ -751,7 +755,13 @@ async function finishBookingTurnWithSchedule(
   conversation.intent = 'book-appointment';
   conversation.updatedAt = now;
 
-  if (nextField === 'serviceId') {
+  if (nextField === 'barberId') {
+    setOfferedOptions(
+      conversation,
+      'barber',
+      getAvailableBarbers(business).map((barber) => barber.id),
+    );
+  } else if (nextField === 'serviceId') {
     setOfferedOptions(
       conversation,
       'service',
@@ -839,7 +849,9 @@ async function confirmBooking(
 
   const barberId = conversation.data.barberId;
   if (!barberId) {
-    throw new Error('No se puede confirmar una cita sin un barbero elegido.');
+    throw new Error(
+      `No se puede confirmar una cita sin un ${getStaffLabel(business).singular} elegido.`,
+    );
   }
   const pendingReservation = {
     id: getReservationId(conversation),
@@ -962,11 +974,14 @@ async function requestFinalConfirmation(
 
 function askForChangeField(
   conversation: Conversation,
+  business: ConfiguracionNegocio,
   message: string,
   now: Date,
 ): FlowReply {
-  const reply =
-    '¿Qué dato deseas cambiar? Puedes indicarme la fecha, la hora, el servicio o el nombre.';
+  const hasMultipleStaff = getAvailableBarbers(business).length > 1;
+  const reply = hasMultipleStaff
+    ? `¿Qué dato deseas cambiar? Puedes indicarme la fecha, la hora, el servicio, el ${getStaffLabel(business).singular} o el nombre.`
+    : '¿Qué dato deseas cambiar? Puedes indicarme la fecha, la hora, el servicio o el nombre.';
 
   conversation.state = 'awaiting-confirmation';
   conversation.intent = 'reschedule-appointment';

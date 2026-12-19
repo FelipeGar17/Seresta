@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMessageReceivedAfterReady } from '../../../src/core/messaging/incoming-message-policy.js';
+import { isMessageReceivedAfterReady } from '../../../packages/core/src/messaging/incoming-message-policy.js';
 
 describe('isMessageReceivedAfterReady', () => {
   const readyAt = new Date('2026-10-29T02:24:52.349Z');

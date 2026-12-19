@@ -11,6 +11,7 @@ import {
   getBusinessWithBarberServices,
   getServicesForBarber,
 } from '../booking/barber-policy.js';
+import { getStaffLabel } from '../config/business-profiles.js';
 import { detectIntentDetailed } from '../nlp/intent-detector.js';
 import {
   getBookingResumePrompt,
@@ -373,7 +374,7 @@ export class ConversationCoordinator {
       const mentioned = findMentionedBarbers(input.message, input.business);
       const normalized = intake.analysis.detection.normalized;
       const changingBarber =
-        isBarberChangeRequest(normalized) ||
+        isBarberChangeRequest(normalized, input.business) ||
         (mentioned.length > 0 &&
           (mentioned.length !== 1 ||
             mentioned[0]?.id !== conversation.data.barberId));
@@ -445,7 +446,7 @@ export class ConversationCoordinator {
 
         const reply = [
           mentioned.length > 0
-            ? 'Ese barbero no está disponible para nuevas citas.'
+            ? `Ese ${getStaffLabel(input.business).singular} no está disponible para nuevas citas.`
             : undefined,
           getBarberSelectionReply(input.business),
         ]
@@ -531,7 +532,7 @@ export class ConversationCoordinator {
     }
 
     // Las consultas de catálogo conservan el borrador, salvo que nombren
-    // explícitamente otro barbero durante una reserva activa.
+    // explícitamente otro profesional durante una reserva activa.
     if (isCatalogIntent(catalogIntent)) {
       if (
         activeBooking &&

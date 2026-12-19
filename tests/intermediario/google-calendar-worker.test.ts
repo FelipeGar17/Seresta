@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseBusinessConfig } from '../../src/config/load-config.js';
-import { createWorkerCalendarConnector } from '../../spikes/cloudflare-viability/src/google-calendar-worker.js';
+import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
+import { createWorkerCalendarConnector } from '../../apps/intermediario/src/google-calendar-worker.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();

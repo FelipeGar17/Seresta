@@ -6,7 +6,8 @@ import type { CelebrationState } from './components/CelebrationOverlay.js';
 import { FirstRunWizard } from './components/FirstRunWizard.js';
 import { Sidebar } from './components/Sidebar.js';
 import type { NavSection } from './components/Sidebar.js';
-import { readBarbers, readBusinessName, todayInTimeZone, readTimeZone } from './config-model.js';
+import { readBarbers, readBusinessName, readBusinessType, readCustomStaffLabel, todayInTimeZone, readTimeZone } from './config-model.js';
+import { resolveStaffLabels, staffPluralLabel } from './business-profile-ui.js';
 import { useBusinessConfig, useDiagnosticEvents, useRuntimeStatus } from './hooks.js';
 import { confirmAction, notify } from './notify.js';
 import { hasCalendarProblem, transitionToast } from './status-copy.js';
@@ -186,6 +187,11 @@ export function App() {
     businessConfig.status?.businessName ??
     'Sin configurar';
 
+  const staffLabel = staffPluralLabel({
+    businessType: readBusinessType(businessConfig.config),
+    ...readCustomStaffLabel(businessConfig.config),
+  });
+
   const configAttention = Boolean(
     businessConfig.status && (!businessConfig.status.exists || !businessConfig.status.valid),
   );
@@ -206,6 +212,7 @@ export function App() {
         active={section}
         collapsed={sidebarCollapsed}
         businessName={businessName}
+        staffLabel={staffLabel}
         runtimeState={status.state}
         barbersAttention={barbersAttention}
         connectionsAttention={computeConnectionsAttention(status)}

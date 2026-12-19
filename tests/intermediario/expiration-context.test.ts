@@ -3,7 +3,7 @@ import {
   type D1Database,
   type Env,
   handleExpirationRequest,
-} from '../../spikes/cloudflare-viability/src/expiration-worker.js';
+} from '../../apps/intermediario/src/expiration-worker.js';
 
 interface ConversationRow {
   conversation_id: string;
