@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "seresta-portal-local-dev",
+  "main": "../src/portal-api/dev-worker.ts",
+  "compatibility_date": "2026-11-16",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "PORTAL_SESSION_SECRET": "local-only-dev-secret-seresta-portal-2026",
+    "PORTAL_BASE_URL": "http://localhost:5173",
+    "API_BASE_URL": "http://localhost:8788",
+    "CENTRAL_WHATSAPP_PUBLIC_NUMBER": "573000000000"
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/oauth/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "seresta-portal-local",
+      "database_id": "00000000-0000-0000-0000-000000000002",
+      "migrations_dir": "../migrations-webhook-staging"
+    }
+  ]
+}

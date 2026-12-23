@@ -36,7 +36,7 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       mascot: 'saludo',
       title: '¡Hola! Soy Seresta, tu asistente',
       description:
-        'Te enseño en 30 segundos cómo controlar las citas de tu barbería desde aquí, como en un recorrido rápido.',
+        'Te enseño en 30 segundos cómo controlar las citas de tu negocio desde aquí, como en un recorrido rápido.',
     },
     {
       element: '[data-tour="hero-banner"]',
@@ -68,13 +68,13 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       side: 'top',
       title: '4. Atajos del día a día',
       description:
-        '¿Cerraste hoy por festivo o llegó un barbero nuevo? Usa estos 4 botones rápidos sin buscar menús complicados.',
+        '¿Cerraste hoy por festivo o llegó alguien nuevo al equipo? Usa estos 4 botones rápidos sin buscar menús complicados.',
     },
     {
       element: '[data-tour="today-barbers"]',
       mascot: 'feliz',
       side: 'top',
-      title: '5. Barberos de hoy',
+      title: '5. Equipo de hoy',
       description:
         'Marca con un clic si alguien «Hoy no trabaja» o abre su Google Calendar directo en tu navegador.',
     },
@@ -84,7 +84,7 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       side: 'right',
       title: '¡Listo para empezar!',
       description:
-        'En este menú lateral puedes entrar a Barberos, Conexiones, Configuración o Ayuda cuando lo necesites.',
+        'En este menú lateral puedes entrar a tu equipo, Conexiones, Configuración, Copias o Ayuda cuando lo necesites.',
     },
   ],
   barbers: [
@@ -94,7 +94,7 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       side: 'bottom',
       title: 'Tu equipo y sus calendarios',
       description:
-        'Agrega a cada barbero aquí. Cuando guardes, pulsa «Crear calendarios faltantes» y yo crearé una agenda individual en Google para cada uno.',
+        'Agrega a cada persona del equipo aquí. Cuando guardes, pulsa «Crear calendarios faltantes» y yo crearé una agenda individual en Google para cada una.',
     },
     {
       element: '[data-tour="barbers-list"]',
@@ -102,7 +102,7 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       side: 'top',
       title: 'Tarjetas plegables y seguras',
       description:
-        'Haz clic en un barbero para expandir o minimizar su ficha. Si alguien deja de trabajar un tiempo, desmarca «Recibe citas»: su historial no se borra.',
+        'Haz clic en una tarjeta para expandir o minimizar la ficha. Si alguien deja de trabajar un tiempo, desmarca «Recibe citas»: su historial no se borra.',
     },
   ],
   connections: [
@@ -139,6 +139,24 @@ const SECTION_TOURS: Record<NavSection, SerestaTourStep[]> = {
       title: 'Valida y guarda sin miedo',
       description:
         'Nada cambia hasta que pulses «Guardar configuración». Con «Validar» compruebo antes que todos los horarios y datos sean coherentes.',
+    },
+  ],
+  backups: [
+    {
+      element: '[data-tour="backups-actions"]',
+      mascot: 'explicando',
+      side: 'bottom',
+      title: 'Copia local o archivo exportable',
+      description:
+        'Crea una copia local guardada en este equipo o exporta un archivo para llevarla a otro lugar. Ambas incluyen tu configuración y tu base de datos de citas.',
+    },
+    {
+      element: '[data-tour="backups-list"]',
+      mascot: 'pensando',
+      side: 'top',
+      title: 'Restaurar con red de seguridad',
+      description:
+        'Elige cualquier copia de la lista para volver a ese punto. Antes de restaurar se detiene Seresta y se guarda automáticamente una copia de tus datos actuales.',
     },
   ],
   help: [

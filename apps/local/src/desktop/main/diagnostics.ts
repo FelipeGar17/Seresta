@@ -4,22 +4,22 @@ import type {
   DiagnosticEvent,
   DiagnosticSnapshot,
 } from '../shared/ipc.js';
+import { redactSensitiveText, type LogLevel } from './file-logger.js';
 
 const MAX_EVENTS = 200;
 
-function redactSensitive(text: string): string {
-  return text
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[correo]')
-    .replace(/\b\d{8,}\b/g, '[número]')
-    .replace(/[A-Z]:\\Users\\[^\\\s]+/gi, '[ruta-usuario]')
-    .replace(/\/(?:home|Users)\/[^\/\s]+/g, '[ruta-usuario]');
-}
+export type DiagnosticLogWriter = (level: LogLevel, message: string) => void;
 
 export class DiagnosticsStore {
   private readonly events: DiagnosticEvent[] = [];
+  private readonly writeLog?: DiagnosticLogWriter;
+
+  constructor(writeLog?: DiagnosticLogWriter) {
+    this.writeLog = writeLog;
+  }
 
   add(level: DiagnosticEvent['level'], message: string): void {
-    const safeMessage = redactSensitive(message).slice(0, 300);
+    const safeMessage = redactSensitiveText(message).slice(0, 300);
     this.events.unshift({
       time: new Date().toISOString(),
       level,
@@ -28,12 +28,13 @@ export class DiagnosticsStore {
     if (this.events.length > MAX_EVENTS) {
       this.events.length = MAX_EVENTS;
     }
+    this.writeLog?.(level, safeMessage);
   }
 
   snapshot(status: DesktopStatusSnapshot): DiagnosticSnapshot {
     const safeStatus: Omit<DesktopStatusSnapshot, 'whatsappQrDataUrl'> = {
       state: status.state,
-      detail: redactSensitive(status.detail),
+      detail: redactSensitiveText(status.detail),
       components: {
         whatsapp: this.sanitizeComponent(status.components.whatsapp),
         calendar: this.sanitizeComponent(status.components.calendar),
@@ -41,7 +42,7 @@ export class DiagnosticsStore {
       },
     };
     if (status.businessName) {
-      safeStatus.businessName = redactSensitive(status.businessName);
+      safeStatus.businessName = redactSensitiveText(status.businessName);
     }
     // calendarId puede ser un correo/identificador: no se incluye en exportación.
     return {
@@ -63,10 +64,10 @@ export class DiagnosticsStore {
   private sanitizeComponent(component: ComponentStatus): ComponentStatus {
     return {
       ...component,
-      label: redactSensitive(component.label),
-      detail: redactSensitive(component.detail),
+      label: redactSensitiveText(component.label),
+      detail: redactSensitiveText(component.detail),
       ...(component.actionLabel
-        ? { actionLabel: redactSensitive(component.actionLabel) }
+        ? { actionLabel: redactSensitiveText(component.actionLabel) }
         : {}),
     };
   }

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage } from './api.js';
-import type { DesktopStatusSnapshot, RuntimeUiState } from './api.js';
+import type { DesktopStatusSnapshot, MigrationOffer, RuntimeUiState } from './api.js';
 import { CelebrationOverlay } from './components/CelebrationOverlay.js';
 import type { CelebrationState } from './components/CelebrationOverlay.js';
 import { FirstRunWizard } from './components/FirstRunWizard.js';
+import { MigrationModal } from './components/MigrationModal.js';
 import { Sidebar } from './components/Sidebar.js';
 import type { NavSection } from './components/Sidebar.js';
 import { readBarbers, readBusinessName, readBusinessType, readCustomStaffLabel, todayInTimeZone, readTimeZone } from './config-model.js';
-import { resolveStaffLabels, staffPluralLabel } from './business-profile-ui.js';
+import { staffPluralLabel } from './business-profile-ui.js';
+import { summarizeMigrationItems } from './data-copy.js';
 import { useBusinessConfig, useDiagnosticEvents, useRuntimeStatus } from './hooks.js';
 import { confirmAction, notify } from './notify.js';
 import { hasCalendarProblem, transitionToast } from './status-copy.js';
 import { hasSeenWelcomeTour, startSerestaTour } from './tour.js';
+import { BackupsView } from './views/BackupsView.js';
 import { BarbersView } from './views/BarbersView.js';
 import { ConfigView } from './views/ConfigView.js';
 import type { ConfigTab } from './views/ConfigView.js';
@@ -64,14 +67,21 @@ export function App() {
   const [firstRunDismissed, setFirstRunDismissed] = useState(false);
   const [forceFirstRunOpen, setForceFirstRunOpen] = useState(false);
   const [pendingDashboardTour, setPendingDashboardTour] = useState(false);
+  const [migrationOffer, setMigrationOffer] = useState<MigrationOffer | null>(null);
+  const [migrationBusy, setMigrationBusy] = useState<'apply' | 'dismiss' | null>(null);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
 
   const prevRuntimeState = useRef<RuntimeUiState | null>(null);
   const celebrationSeq = useRef(0);
 
+  const migrationPending =
+    migrationOffer?.status === 'pending' && migrationOffer.items.length > 0;
+
   const isFirstRun = Boolean(
     businessConfig.status && (!businessConfig.status.exists || !businessConfig.status.valid),
   );
-  const showFirstRun = forceFirstRunOpen || (isFirstRun && !firstRunDismissed);
+  const showFirstRun =
+    !migrationPending && (forceFirstRunOpen || (isFirstRun && !firstRunDismissed));
 
   const triggerCelebration = useCallback((title: string, subtitle: string) => {
     celebrationSeq.current += 1;
@@ -81,6 +91,78 @@ export function App() {
   const dismissCelebration = useCallback(() => {
     setCelebration(null);
   }, []);
+
+  // Detectar instalación anterior al abrir la ventana. La copia solo se hace
+  // cuando el usuario pulsa «Copiar datos» (decisión explícita).
+  useEffect(() => {
+    let active = true;
+    if (typeof api.getMigrationOffer !== 'function') return;
+    void api
+      .getMigrationOffer()
+      .then((offer) => {
+        if (active && offer.status === 'pending' && offer.items.length > 0) {
+          setMigrationOffer(offer);
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn('No se pudo comprobar la migración de datos:', errorMessage(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function startRuntimeIfConfigReady(): Promise<void> {
+    try {
+      const configStatus = await api.getConfigStatus();
+      if (configStatus.exists && configStatus.valid) {
+        await api.startRuntime();
+      }
+    } catch (error) {
+      notify.error('No se pudo iniciar Seresta', errorMessage(error));
+    }
+  }
+
+  async function handleMigrationApply(): Promise<void> {
+    if (migrationBusy) return;
+    setMigrationBusy('apply');
+    setMigrationError(null);
+    try {
+      const result = await api.applyMigration();
+      if (!result.ok) {
+        setMigrationError(result.error ?? 'No se pudieron copiar todos los datos.');
+        return;
+      }
+      setMigrationOffer(null);
+      await businessConfig.reload();
+      await startRuntimeIfConfigReady();
+      notify.success('Datos copiados a Seresta', summarizeMigrationItems(result.items));
+    } catch (error) {
+      setMigrationError(errorMessage(error));
+    } finally {
+      setMigrationBusy(null);
+    }
+  }
+
+  async function handleMigrationDismiss(): Promise<void> {
+    if (migrationBusy) return;
+    setMigrationBusy('dismiss');
+    setMigrationError(null);
+    try {
+      const offer = await api.dismissMigration();
+      setMigrationOffer(offer);
+      await businessConfig.reload();
+      await startRuntimeIfConfigReady();
+      notify.info(
+        'Empezamos de cero',
+        'No se copiaron los datos de la instalación anterior; siguen intactos donde estaban.',
+      );
+    } catch (error) {
+      setMigrationError(errorMessage(error));
+    } finally {
+      setMigrationBusy(null);
+    }
+  }
 
   const handleLaunchTour = useCallback(
     (targetSection: NavSection) => {
@@ -168,7 +250,7 @@ export function App() {
       setSection('dashboard');
       setPendingDashboardTour(true);
       triggerCelebration(
-        '¡Tu barbería quedó configurada!',
+        '¡Tu negocio quedó configurado!',
         `Guardé los datos de ${options.businessName}. Ahora te muestro el panel principal.`,
       );
       if (!options.startRuntime) return;
@@ -274,6 +356,18 @@ export function App() {
           />
         )}
 
+        {section === 'backups' && (
+          <BackupsView
+            runtimeState={status.state}
+            hasValidConfig={Boolean(
+              businessConfig.status?.exists && businessConfig.status.valid,
+            )}
+            onReloadConfig={businessConfig.reload}
+            onStartTour={() => handleLaunchTour('backups')}
+            onCelebrate={triggerCelebration}
+          />
+        )}
+
         {section === 'help' && (
           <HelpView
             events={diagnostics.events}
@@ -290,6 +384,16 @@ export function App() {
           onReloadConfig={businessConfig.reload}
           onFinish={(options) => void handleFirstRunFinish(options)}
           onDismiss={handleFirstRunDismiss}
+        />
+      )}
+
+      {migrationPending && migrationOffer && (
+        <MigrationModal
+          offer={migrationOffer}
+          busy={migrationBusy}
+          error={migrationError}
+          onApply={() => void handleMigrationApply()}
+          onDismiss={() => void handleMigrationDismiss()}
         />
       )}
 

@@ -1,9 +1,12 @@
 import type { ConfiguracionNegocio } from '../../../packages/core/src/types.js';
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 import type { BusinessDirectoryEntry } from './business-resolver.js';
 
 export interface BusinessDirectoryPort {
   listActive(): Promise<BusinessDirectoryEntry[]>;
+  findActiveByRoutingCode(
+    routingCode: string,
+  ): Promise<BusinessDirectoryEntry | undefined>;
 }
 
 export interface BusinessConfigCodec {
@@ -33,6 +36,44 @@ const assertDirectoryEntry = (entry: BusinessDirectoryEntry): void => {
   }
 };
 
+const decodeActiveDirectoryRow = (
+  row: BusinessDirectoryRow,
+  businessConfigCodec: BusinessConfigCodec,
+): BusinessDirectoryEntry => {
+  if (
+    typeof row.business_id !== 'string' ||
+    typeof row.routing_code !== 'string' ||
+    typeof row.city !== 'string' ||
+    row.active !== 1 ||
+    typeof row.config_json !== 'string'
+  ) {
+    throw new Error('D1 returned an invalid business directory record');
+  }
+
+  let business: ConfiguracionNegocio;
+  try {
+    business = businessConfigCodec.parse(row.config_json);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Business "${row.business_id}" has invalid stored configuration: ${detail}`,
+    );
+  }
+  if (business.businessId !== row.business_id) {
+    throw new Error(
+      `Business directory ID does not match configuration for "${row.business_id}"`,
+    );
+  }
+  const entry = {
+    business,
+    routingCode: row.routing_code,
+    city: row.city,
+    active: true,
+  };
+  assertDirectoryEntry(entry);
+  return entry;
+};
+
 export class D1BusinessDirectoryStore implements BusinessDirectoryPort {
   constructor(
     private readonly database: D1Database,
@@ -49,40 +90,36 @@ export class D1BusinessDirectoryStore implements BusinessDirectoryPort {
       throw new Error('D1 could not list active businesses');
     }
 
-    return result.results.map((row) => {
-      if (
-        typeof row.business_id !== 'string' ||
-        typeof row.routing_code !== 'string' ||
-        typeof row.city !== 'string' ||
-        row.active !== 1 ||
-        typeof row.config_json !== 'string'
-      ) {
-        throw new Error('D1 returned an invalid business directory record');
-      }
+    return result.results.map((row) =>
+      decodeActiveDirectoryRow(row, this.businessConfigCodec),
+    );
+  }
 
-      let business: ConfiguracionNegocio;
-      try {
-        business = this.businessConfigCodec.parse(row.config_json);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `Business "${row.business_id}" has invalid stored configuration: ${detail}`,
-        );
+  async findActiveByRoutingCode(
+    routingCode: string,
+  ): Promise<BusinessDirectoryEntry | undefined> {
+    if (!/^[a-z0-9_-]+$/iu.test(routingCode)) {
+      throw new Error('Business routing code is invalid');
+    }
+    const candidates = [
+      ...new Set([
+        routingCode,
+        routingCode.toUpperCase(),
+        routingCode.toLowerCase(),
+      ]),
+    ];
+    for (const candidate of candidates) {
+      const result = await this.database
+        .prepare(
+          'SELECT business_id, routing_code, city, active, config_json FROM business_directory WHERE routing_code = ? AND active = 1 LIMIT 1',
+        )
+        .bind(candidate)
+        .first<BusinessDirectoryRow>();
+      if (result) {
+        return decodeActiveDirectoryRow(result, this.businessConfigCodec);
       }
-      if (business.businessId !== row.business_id) {
-        throw new Error(
-          `Business directory ID does not match configuration for "${row.business_id}"`,
-        );
-      }
-      const entry = {
-        business,
-        routingCode: row.routing_code,
-        city: row.city,
-        active: true,
-      };
-      assertDirectoryEntry(entry);
-      return entry;
-    });
+    }
+    return undefined;
   }
 
   async save(entry: BusinessDirectoryEntry): Promise<void> {

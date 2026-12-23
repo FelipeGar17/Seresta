@@ -17,11 +17,14 @@ import { SerestaCompanion } from '../components/SerestaCompanion.js';
 import {
   calendarLink,
   readBarbers,
+  readBusinessType,
+  readCustomStaffLabel,
   readMainCalendarId,
   readTimeZone,
   todayInTimeZone,
 } from '../config-model.js';
 import type { JsonObject } from '../config-model.js';
+import { staffPluralLabel, staffSingularLabel } from '../business-profile-ui.js';
 import { confirmAction, notify, openExternalCalendar } from '../notify.js';
 import { toneForComponent } from '../status-copy.js';
 
@@ -42,6 +45,12 @@ export function ConnectionsView(props: ConnectionsViewProps) {
   const todayIso = todayInTimeZone(readTimeZone(props.config));
   const barbers = readBarbers(props.config, todayIso);
   const missingCalendarsCount = barbers.filter((b) => b.active && !b.calendarId).length;
+  const staffLabels = {
+    businessType: readBusinessType(props.config),
+    ...readCustomStaffLabel(props.config),
+  };
+  const staffSingularLower = staffSingularLabel(staffLabels).toLocaleLowerCase('es-CO');
+  const staffPluralLower = staffPluralLabel(staffLabels).toLocaleLowerCase('es-CO');
 
   const refreshGoogleAuth = useCallback(async () => {
     try {
@@ -87,7 +96,7 @@ export function ConnectionsView(props: ConnectionsViewProps) {
       await refreshGoogleAuth();
       props.onCelebrate(
         '¡Google Calendar conectado!',
-        'Ya tengo permiso para gestionar las agendas de tu barbería.',
+        'Ya tengo permiso para gestionar las agendas de tu negocio.',
       );
       notify.success(
         'Cuenta de Google autorizada',
@@ -140,9 +149,15 @@ export function ConnectionsView(props: ConnectionsViewProps) {
             'Quedaron vinculados y guardados en tu configuración.',
           );
         } else if (result.updated) {
-          notify.success('Enlaces de calendario actualizados', 'Todos los barberos tienen su calendario al día.');
+          notify.success(
+            'Enlaces de calendario actualizados',
+            `Todo el equipo (${staffPluralLower}) tiene su calendario al día.`,
+          );
         } else {
-          notify.info('Todo está completo', 'Ningún barbero tenía calendarios pendientes por crear.');
+          notify.info(
+            'Todo está completo',
+            'Ninguna persona del equipo tenía calendarios pendientes por crear.',
+          );
         }
       } else {
         const detail = result.errors.map((e) => `${e.barberId}: ${e.message}`).join(' · ');
@@ -237,7 +252,7 @@ export function ConnectionsView(props: ConnectionsViewProps) {
         <div class="surface-card-body connection-detail-card">
           <p>{cal.detail}</p>
           <p class="field-hint">
-            Seresta solicita permiso de Google Calendar únicamente para crear los calendarios de tus barberos, compartirlos con su correo y consultar/registrar citas. La autorización se abre siempre en tu navegador seguro.
+            Seresta solicita permiso de Google Calendar únicamente para crear los calendarios de tu equipo, compartirlos con su correo y consultar/registrar citas. La autorización se abre siempre en tu navegador seguro.
           </p>
           <details class="advanced-details">
             <summary>¿Qué pasos debo seguir en el navegador al conectar mi Gmail?</summary>
@@ -247,7 +262,7 @@ export function ConnectionsView(props: ConnectionsViewProps) {
           </details>
           {missingCalendarsCount > 0 && (
             <p class="text-warn">
-              Hay {missingCalendarsCount} barbero(s) activo(s) sin calendario individual creado todavía.
+              Hay {missingCalendarsCount} {missingCalendarsCount === 1 ? staffSingularLower : staffPluralLower} en estado activo sin calendario individual creado todavía.
             </p>
           )}
           <div class="btn-row">

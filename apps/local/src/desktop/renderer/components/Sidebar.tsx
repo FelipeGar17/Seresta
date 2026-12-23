@@ -1,4 +1,5 @@
 import {
+  IconArchive,
   IconAlertCircle,
   IconAlertTriangle,
   IconCircleCheck,
@@ -18,7 +19,7 @@ import type { RuntimeUiState } from '../api.js';
 import { RUNTIME_LABEL, toneForRuntime } from '../status-copy.js';
 import type { Tone } from '../status-copy.js';
 
-export type NavSection = 'dashboard' | 'barbers' | 'connections' | 'config' | 'help';
+export type NavSection = 'dashboard' | 'barbers' | 'connections' | 'config' | 'backups' | 'help';
 
 export interface SidebarProps {
   active: NavSection;
@@ -61,12 +62,13 @@ function RuntimeStatusIcon({ tone }: { tone: Tone }) {
 export function Sidebar(props: SidebarProps) {
   const runtimeTone = toneForRuntime(props.runtimeState);
   const runtimeLabel = RUNTIME_LABEL[props.runtimeState];
+  const staffLabelLower = props.staffLabel.toLocaleLowerCase('es-CO');
 
   const items: NavItemDef[] = [
     {
       id: 'dashboard',
       label: 'Inicio',
-      hint: 'Estado general, accesos rápidos y barberos de hoy',
+      hint: `Estado general, accesos rápidos y ${staffLabelLower} de hoy`,
       icon: <IconHome size={20} aria-hidden="true" />,
       dot: null,
     },
@@ -90,6 +92,13 @@ export function Sidebar(props: SidebarProps) {
       hint: 'Datos del negocio, servicios y horarios de atención',
       icon: <IconSettings size={20} aria-hidden="true" />,
       dot: props.configAttention ? 'warning' : null,
+    },
+    {
+      id: 'backups',
+      label: 'Copias',
+      hint: 'Copias de seguridad, exportar y restaurar',
+      icon: <IconArchive size={20} aria-hidden="true" />,
+      dot: null,
     },
     {
       id: 'help',

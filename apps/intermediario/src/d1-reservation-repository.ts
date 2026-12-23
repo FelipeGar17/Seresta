@@ -3,7 +3,7 @@ import {
   isSamePendingReservation,
   type ReservationRepository,
 } from '../../../packages/core/src/reservations/reservation-repository.js';
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 
 type SerializedReservation = Omit<
   Reservation,

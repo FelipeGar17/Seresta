@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
 import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../packages/core/src/conversation/memory-store.js';
@@ -10,6 +11,7 @@ import {
   D1BusinessDirectoryStore,
   type BusinessConfigCodec,
 } from '../../apps/intermediario/src/business-directory-store.js';
+import { createIntermediaryEngine } from '../../apps/intermediario/src/engine/intermediary-engine.js';
 import {
   IntermediaryMessageProcessor,
   type LastBusinessMemoryPort,
@@ -20,6 +22,7 @@ import {
 } from '../../apps/intermediario/src/business-selection-store.js';
 import { createCustomerLookupKey } from '../../apps/intermediario/src/last-business-store.js';
 import { runSyntheticWebhookPipeline } from '../../apps/intermediario/src/synthetic-webhook-pipeline.js';
+import worker, { type Env } from '../../apps/intermediario/src/index.js';
 import type {
   D1Database,
   D1PreparedStatement,
@@ -30,6 +33,7 @@ const migrationPaths = [
   '../../apps/intermediario/migrations-webhook-staging/0001_webhook_messages.sql',
   '../../apps/intermediario/migrations-webhook-staging/0002_last_business_memory.sql',
   '../../apps/intermediario/migrations-webhook-staging/0003_business_directory_and_selection.sql',
+  '../../apps/intermediario/migrations-webhook-staging/0004_live_booking_engine.sql',
 ];
 
 const openDatabases: Database.Database[] = [];
@@ -136,6 +140,7 @@ const makeWebhookPayload = (messageId: string, body: string, minute: number) => 
         {
           field: 'messages',
           value: {
+            metadata: { phone_number_id: 'synthetic-phone-number' },
             messages: [
               {
                 from: '15551112222',
@@ -158,6 +163,7 @@ const makeWebhookPayload = (messageId: string, body: string, minute: number) => 
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const database of openDatabases.splice(0)) database.close();
 });
 
@@ -249,6 +255,29 @@ describe('D1 business routing stores', () => {
         active: true,
       },
     ]);
+    await expect(store.findActiveByRoutingCode('NORTH-1')).resolves.toEqual({
+      business: businesses[0],
+      routingCode: 'NORTH-1',
+      city: 'Medellín',
+      active: true,
+    });
+    await expect(store.findActiveByRoutingCode('north-1')).resolves.toEqual({
+      business: businesses[0],
+      routingCode: 'NORTH-1',
+      city: 'Medellín',
+      active: true,
+    });
+    await expect(store.findActiveByRoutingCode('SOUTH-2')).resolves.toBeUndefined();
+    const lookupPlan = native
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT business_id FROM business_directory WHERE routing_code = ? AND active = 1 LIMIT 1',
+      )
+      .all('NORTH-1') as Array<{ detail: string }>;
+    expect(
+      lookupPlan.some(({ detail }) =>
+        /SEARCH business_directory USING .*INDEX.*routing_code/iu.test(detail),
+      ),
+    ).toBe(true);
     const stored = native
       .prepare('SELECT config_json FROM business_directory WHERE business_id = ?')
       .get('business-one') as { config_json: string };
@@ -423,5 +452,213 @@ describe('D1 business routing stores', () => {
     expect(savedSelection?.customer_key).toBe(customerKey);
     expect(savedSelection?.state_json).not.toContain('synthetic-sender');
     expect(savedSelection?.state_json).not.toContain('consultar servicios');
+  });
+
+  it('keeps concurrent conversations from the same contact isolated by business', async () => {
+    const { d1 } = createD1Database();
+    const rawConfigs = [
+      {
+        businessId: 'business-one',
+        nombre: 'Barbería Central',
+        zonaHoraria: 'America/Bogota',
+        whatsappNumero: '+573000000000',
+        calendarId: 'calendar-business-one',
+        servicios: [
+          {
+            id: 'service-business-one',
+            nombre: 'Corte norte',
+            precio: 0,
+            duracionMinutos: 30,
+            activo: true,
+          },
+        ],
+        horariosAtencion: {
+          monday: [{ abreA: '08:00', cierraA: '18:00' }],
+        },
+      },
+      {
+        businessId: 'business-two',
+        nombre: 'Barbería Central',
+        zonaHoraria: 'America/Bogota',
+        whatsappNumero: '+573000000000',
+        calendarId: 'calendar-business-two',
+        servicios: [
+          {
+            id: 'service-business-two',
+            nombre: 'Corte sur',
+            precio: 0,
+            duracionMinutos: 30,
+            activo: true,
+          },
+        ],
+        horariosAtencion: {
+          monday: [{ abreA: '08:00', cierraA: '18:00' }],
+        },
+      },
+    ];
+    const businesses = rawConfigs.map((config) => parseBusinessConfig(config));
+    const codec: BusinessConfigCodec = {
+      serialize(business) {
+        const rawConfig = rawConfigs.find(
+          (config) => config.businessId === business.businessId,
+        );
+        if (!rawConfig) throw new Error('Unknown business fixture');
+        return JSON.stringify(rawConfig);
+      },
+      parse(serialized) {
+        const value: unknown = JSON.parse(serialized);
+        return parseBusinessConfig(value);
+      },
+    };
+    const directory = new D1BusinessDirectoryStore(
+      d1,
+      codec,
+    );
+    await directory.save({
+      business: businesses[0]!,
+      routingCode: 'NORTH-1',
+      city: 'Medellín',
+      active: true,
+    });
+    await directory.save({
+      business: businesses[1]!,
+      routingCode: 'SOUTH-2',
+      city: 'Bogotá',
+      active: true,
+    });
+    const engine = createIntermediaryEngine({
+      database: d1,
+      calendar: new MemoryReservationCalendar(),
+      customerLookupSecret:
+        'synthetic-key-secret-with-at-least-thirty-two-bytes',
+    });
+    const receivedAt = new Date('2026-12-07T15:00:00.000Z');
+
+    const outcomes = await Promise.all([
+      engine.handle({
+        messageId: 'message-north',
+        senderId: '15551112222',
+        senderKind: 'phone',
+        phoneNumber: '15551112222',
+        receivedAt,
+        body: 'Hola, quiero agendar una cita [local:NORTH-1]',
+      }),
+      engine.handle({
+        messageId: 'message-south',
+        senderId: '15551112222',
+        senderKind: 'phone',
+        phoneNumber: '15551112222',
+        receivedAt,
+        body: 'Hola, quiero agendar una cita [local:SOUTH-2]',
+      }),
+    ]);
+
+    expect(outcomes.map((outcome) =>
+      outcome.kind === 'conversation' ? outcome.businessId : undefined,
+    )).toEqual(['business-one', 'business-two']);
+    const conversations = await d1
+      .prepare(
+        'SELECT business_id, contact_id FROM conversations ORDER BY business_id',
+      )
+      .all<{ business_id: string; contact_id: string }>();
+    expect(conversations.results).toEqual([
+      { business_id: 'business-one', contact_id: '15551112222' },
+      { business_id: 'business-two', contact_id: '15551112222' },
+    ]);
+  });
+
+  it('routes a staging webhook through the multi-business engine when enabled', async () => {
+    const { d1 } = createD1Database();
+    const rawConfig = {
+      businessId: 'business-one',
+      nombre: 'Barbería Central',
+      zonaHoraria: 'America/Bogota',
+      whatsappNumero: '+573000000000',
+      calendarId: 'calendar-business-one',
+      servicios: [
+        {
+          id: 'service-business-one',
+          nombre: 'Corte',
+          precio: 0,
+          duracionMinutos: 30,
+          activo: true,
+        },
+      ],
+      horariosAtencion: {
+        monday: [{ abreA: '08:00', cierraA: '18:00' }],
+      },
+    };
+    const business = parseBusinessConfig(rawConfig);
+    const directory = new D1BusinessDirectoryStore(d1, {
+      serialize: () => JSON.stringify(rawConfig),
+      parse(serialized) {
+        return parseBusinessConfig(JSON.parse(serialized));
+      },
+    });
+    await directory.save({
+      business,
+      routingCode: 'NORTH-1',
+      city: 'Medellín',
+      active: true,
+    });
+    const sentRequests: Array<{ url: string; body: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        sentRequests.push({
+          url: String(input),
+          body: String(init?.body),
+        });
+        return new Response('{}', { status: 200 });
+      }),
+    );
+    const env: Env = {
+      DB: d1,
+      META_WEBHOOK_VERIFY_TOKEN: 'synthetic-verify-token',
+      META_APP_SECRET: 'synthetic-app-secret',
+      TEST_SENDER_ID: '15551112222',
+      WHATSAPP_PHONE_NUMBER_ID: 'synthetic-phone-number',
+      WHATSAPP_ACCESS_TOKEN: 'synthetic-access-token',
+      WHATSAPP_GRAPH_API_VERSION: 'v25.0',
+      GOOGLE_OAUTH_CLIENT_ID: 'synthetic-google-client',
+      GOOGLE_OAUTH_CLIENT_SECRET: 'synthetic-google-secret',
+      GOOGLE_REFRESH_TOKEN: 'synthetic-refresh-token',
+      CUSTOMER_LOOKUP_HMAC_SECRET:
+        'synthetic-key-secret-with-at-least-thirty-two-bytes',
+    };
+    const body = JSON.stringify(
+      makeWebhookPayload(
+        'wamid.multi-business-webhook',
+        'Hola [local:NORTH-1]',
+        0,
+      ),
+    );
+    const signature = createHmac('sha256', env.META_APP_SECRET)
+      .update(body)
+      .digest('hex');
+    const request = new Request('https://seresta.example/webhook', {
+      method: 'POST',
+      headers: { 'x-hub-signature-256': `sha256=${signature}` },
+      body,
+    });
+    const pendingTasks: Promise<unknown>[] = [];
+    const response = await worker.fetch(request, env, {
+      waitUntil(promise) {
+        pendingTasks.push(promise);
+      },
+    });
+    await Promise.all(pendingTasks);
+
+    expect(response.status).toBe(200);
+    expect(sentRequests).toHaveLength(1);
+    expect(sentRequests[0]?.url).toContain('/synthetic-phone-number/messages');
+    expect(JSON.parse(sentRequests[0]?.body ?? '{}')).toMatchObject({
+      to: '15551112222',
+      text: { body: expect.stringMatching(/iniciar una reserva/i) },
+    });
+    const conversations = await d1
+      .prepare('SELECT business_id FROM conversations')
+      .all<{ business_id: string }>();
+    expect(conversations.results).toEqual([{ business_id: 'business-one' }]);
   });
 });

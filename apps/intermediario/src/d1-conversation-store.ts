@@ -5,7 +5,7 @@ import type {
   ReservationData,
 } from '../../../packages/core/src/types.js';
 import type { ConversationStore } from '../../../packages/core/src/conversation/store.js';
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 
 type SerializedConversation = Omit<
   Conversation,

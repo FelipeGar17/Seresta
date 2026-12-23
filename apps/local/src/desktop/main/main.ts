@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import { appendFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,24 +20,30 @@ import {
   validateConfigDraft,
 } from './config-service.js';
 import { DesktopRuntimeService } from './desktop-runtime-service.js';
-import { formatMigrationReport, migrateLegacyDesktopData, resolveDesktopAppPaths } from './desktop-paths.js';
+import { resolveDesktopAppPaths } from './desktop-paths.js';
+import { RotatingFileLogger } from './file-logger.js';
+import {
+  applyLegacyMigration,
+  dismissLegacyMigration,
+  getMigrationOffer,
+} from './legacy-migration.js';
+import {
+  createLocalBackup,
+  exportDataBackup,
+  listLocalBackups,
+  readBackupBundle,
+  restoreDataBackup,
+  BACKUP_FILE_SUFFIX,
+} from './data-backup.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const crashLogPath = path.join(process.cwd(), 'desktop-crash.log');
+const fileLogger = new RotatingFileLogger({
+  logsDir: () => getDesktopPaths().paths.logsDir,
+});
 function logDesktopError(label: string, error: unknown): void {
-  try {
-    const detail =
-      error instanceof Error ? (error.stack ?? error.message) : String(error);
-    appendFileSync(
-      crashLogPath,
-      `[${new Date().toISOString()}] ${label}: ${detail}\n`,
-      'utf8',
-    );
-  } catch {
-    // No bloquear el cierre si no se puede escribir el log.
-  }
+  fileLogger.error(label, error);
 }
 
 process.on('uncaughtException', (error) => {
@@ -67,9 +73,24 @@ function getConfigPath(): string {
   return getDesktopPaths().paths.businessConfigPath;
 }
 
+function getDatabasePath(): string {
+  return getDesktopPaths().paths.sqliteDatabasePath;
+}
+
+function getBackupDir(): string {
+  return path.join(getDesktopPaths().userDataDir, 'backups');
+}
+
+function requireConfigExists(): void {
+  if (!existsSync(getConfigPath())) {
+    throw new Error('Aún no hay configuración del negocio para respaldar.');
+  }
+}
+
 const service = new DesktopRuntimeService({
   openExternal: (url) => shell.openExternal(url),
   getPaths: () => getDesktopPaths().paths,
+  log: (level, message) => fileLogger.log(level, message),
 });
 
 async function createCalendarConnector(): Promise<GoogleCalendarConnector> {
@@ -145,24 +166,23 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    // Resolver rutas reales de userData y migrar datos legacy (copia, nunca mueve).
+    // Resolver rutas reales de userData. La copia de datos legacy se ofrece
+    // explícitamente al usuario en la UI; aquí solo se detecta.
     cachedDesktopPaths = resolveDesktopAppPaths({
       userDataDir: app.getPath('userData'),
       cwd: process.cwd(),
       env: process.env,
     });
+    let hasPendingMigration = false;
     try {
-      const report = migrateLegacyDesktopData(cachedDesktopPaths);
-      const copied = report.items.filter((item) => item.status === 'copied');
-      const errors = report.items.filter((item) => item.status === 'error');
-      if (copied.length > 0) {
-        console.info(`[desktop] ${formatMigrationReport(report)}`);
-      }
-      for (const item of errors) {
-        console.warn(`[desktop] No se pudo migrar ${item.key}: ${item.detail ?? 'error desconocido'}`);
+      const offer = getMigrationOffer(cachedDesktopPaths);
+      hasPendingMigration = offer.status === 'pending';
+      if (hasPendingMigration) {
+        const keys = offer.items.map((item) => item.key).join(', ');
+        fileLogger.log('info', `Migración de datos legacy pendiente de confirmación: ${keys}.`);
       }
     } catch (error) {
-      logDesktopError('migration', error);
+      logDesktopError('migration-detect', error);
     }
 
     ipcMain.handle(IPC_CHANNELS.runtimeStart, async () => {
@@ -311,6 +331,116 @@ if (!gotLock) {
         ...(result.shareError ? { shareError: result.shareError } : {}),
       };
     });
+    ipcMain.handle(IPC_CHANNELS.migrationGetOffer, async () => {
+      return getMigrationOffer(getDesktopPaths());
+    });
+    ipcMain.handle(IPC_CHANNELS.migrationApply, async () => {
+      const result = applyLegacyMigration(getDesktopPaths());
+      if (result.ok) {
+        const summary =
+          result.items.length > 0
+            ? `Datos legacy copiados: ${result.items.map((item) => item.key).join(', ')}.`
+            : 'No había datos legacy pendientes por copiar.';
+        fileLogger.log('info', summary);
+      } else {
+        fileLogger.log('warning', result.error ?? 'La migración de datos legacy tuvo errores.');
+      }
+      return result;
+    });
+    ipcMain.handle(IPC_CHANNELS.migrationDismiss, async () => {
+      const offer = dismissLegacyMigration(getDesktopPaths());
+      fileLogger.log('info', 'El usuario eligió no copiar los datos legacy.');
+      return offer;
+    });
+
+    ipcMain.handle(IPC_CHANNELS.backupList, async () => ({
+      files: await listLocalBackups(getBackupDir()),
+    }));
+    ipcMain.handle(IPC_CHANNELS.backupCreateLocal, async () => {
+      requireConfigExists();
+      const outputPath = await createLocalBackup({
+        configPath: getConfigPath(),
+        databasePath: getDatabasePath(),
+        backupDir: getBackupDir(),
+        prefix: 'manual',
+      });
+      fileLogger.log('info', `Copia local creada: ${path.basename(outputPath)}.`);
+      return { created: true as const, fileName: path.basename(outputPath) };
+    });
+    ipcMain.handle(IPC_CHANNELS.backupExport, async () => {
+      requireConfigExists();
+      const defaultName = `seresta-copia-${new Date().toISOString().replace(/[:.]/g, '-')}.seresta-backup.json`;
+      const options = {
+        title: 'Exportar copia de seguridad',
+        defaultPath: defaultName,
+        filters: [{ name: 'Copia de Seresta', extensions: ['json'] }],
+      };
+      const result = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, options)
+        : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) {
+        return { saved: false as const };
+      }
+      await exportDataBackup({
+        configPath: getConfigPath(),
+        databasePath: getDatabasePath(),
+        outputPath: result.filePath,
+      });
+      const fileName = path.basename(result.filePath);
+      fileLogger.log('info', `Copia de seguridad exportada: ${fileName}.`);
+      return { saved: true as const, fileName };
+    });
+    ipcMain.handle(IPC_CHANNELS.backupRestore, async (_event, input: unknown) => {
+      let bundlePath: string | undefined;
+      const value = (input ?? {}) as { fileName?: unknown };
+      if (typeof value.fileName === 'string' && value.fileName.trim()) {
+        const fileName = value.fileName.trim();
+        if (
+          path.basename(fileName) !== fileName ||
+          !fileName.endsWith(BACKUP_FILE_SUFFIX)
+        ) {
+          throw new Error('La copia local seleccionada no es válida.');
+        }
+        bundlePath = path.join(getBackupDir(), fileName);
+        if (!existsSync(bundlePath)) {
+          throw new Error('La copia local ya no existe. Actualiza la lista e intenta de nuevo.');
+        }
+      } else {
+        const options = {
+          title: 'Restaurar copia de seguridad',
+          properties: ['openFile' as const],
+          filters: [{ name: 'Copia de Seresta', extensions: ['json'] }],
+        };
+        const picked = mainWindow
+          ? await dialog.showOpenDialog(mainWindow, options)
+          : await dialog.showOpenDialog(options);
+        if (picked.canceled || !picked.filePaths[0]) {
+          return { restored: false as const, restoredDatabase: false };
+        }
+        bundlePath = picked.filePaths[0];
+      }
+
+      // Validar el paquete antes de detener el runtime.
+      await readBackupBundle(bundlePath);
+      await service.stop('restore');
+      const restored = await restoreDataBackup({
+        bundlePath,
+        configPath: getConfigPath(),
+        databasePath: getDatabasePath(),
+        backupDir: getBackupDir(),
+      });
+      const fileName = path.basename(bundlePath);
+      fileLogger.log('info', `Copia de seguridad restaurada: ${fileName}.`);
+      return {
+        restored: true as const,
+        fileName,
+        ...(restored.safetyBackupPath
+          ? { safetyBackupFile: path.basename(restored.safetyBackupPath) }
+          : {}),
+        restoredDatabase: Boolean(restored.restoredDatabasePath),
+      };
+    });
+
     ipcMain.handle(IPC_CHANNELS.diagnosticsGet, async () => ({
       snapshot: service.getDiagnostics(),
       events: service.getDiagnosticEvents(),
@@ -375,8 +505,9 @@ if (!gotLock) {
     });
 
     createWindow();
-    // Arranque automático al abrir la app (según decisión). En dev simulado por defecto.
-    if (process.env.SERESTA_DESKTOP_NO_AUTOSTART !== '1') {
+    // Arranque automático al abrir la app (según decisión). En dev simulado por
+    // defecto. Si hay datos legacy por confirmar, esperar la decisión del usuario.
+    if (process.env.SERESTA_DESKTOP_NO_AUTOSTART !== '1' && !hasPendingMigration) {
       void service.start().catch(() => undefined);
     }
   });

@@ -39,25 +39,11 @@ export interface FirstRunStepDefinition {
   serestaTip: string;
 }
 
-export interface ServicePreset {
-  name: string;
-  durationMinutes: number;
-  price: number;
-}
-
-/** Plantillas rápidas de un clic para que el dueño no empiece desde cero. */
-export const QUICK_SERVICE_PRESETS: ReadonlyArray<ServicePreset> = [
-  { name: 'Corte clásico', durationMinutes: 30, price: 25000 },
-  { name: 'Arreglo de barba', durationMinutes: 20, price: 18000 },
-  { name: 'Corte + Barba', durationMinutes: 50, price: 38000 },
-  { name: 'Corte infantil', durationMinutes: 30, price: 22000 },
-];
-
 export const FIRST_RUN_STEPS: ReadonlyArray<FirstRunStepDefinition> = [
   {
     id: 'business',
     label: 'Negocio',
-    title: 'Cuéntame de tu barbería',
+    title: 'Cuéntame de tu negocio',
     description:
       'Con estos tres datos básicos sabré cómo saludar a tus clientes y en qué horario calcular tus citas.',
     mascot: 'saludo',
@@ -94,7 +80,7 @@ export const FIRST_RUN_STEPS: ReadonlyArray<FirstRunStepDefinition> = [
     description:
       'Si trabajan varias personas, agrégalas aquí para que cada una tenga su propia agenda sin cruces.',
     mascot: 'explicando',
-    serestaTipTitle: '¿Trabajas solo o con más barberos?',
+    serestaTipTitle: '¿Trabajas solo o con más personas?',
     serestaTip:
       'Si trabajas tú solo, puedes pulsar «Continuar» sin agregar a nadie. Si son varios y escribes su correo Gmail, les compartiré su agenda para que vean sus citas en su propio celular.',
   },
@@ -310,13 +296,13 @@ export function validateTeamStep(draft: BusinessFormDraft): FirstRunCheck {
   draft.barbers.forEach((barber, index) => {
     const name = barber.name.trim();
     if (!name) {
-      issues.push(issue(`El barbero #${index + 1} necesita un nombre.`));
+      issues.push(issue(`La persona #${index + 1} necesita un nombre.`));
       return;
     }
     const key = name.toLowerCase();
     const previous = names.get(key);
     if (previous !== undefined) {
-      issues.push(issue(`«${name}» está repetido; usa nombres distintos para cada barbero.`));
+      issues.push(issue(`«${name}» está repetido; usa nombres distintos para cada persona del equipo.`));
     } else {
       names.set(key, index);
     }

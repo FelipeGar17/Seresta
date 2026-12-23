@@ -1,4 +1,8 @@
 import type {
+  BackupExportResult,
+  BackupListResult,
+  BackupLocalResult,
+  BackupRestoreResult,
   CalendarCheckResult,
   ConfigLoadResult,
   ConfigStatus,
@@ -10,9 +14,17 @@ import type {
   DiagnosticSnapshot,
   EnsureBarberCalendarsResult,
   GoogleCalendarListItemDto,
+  MigrationApplyResult,
+  MigrationOffer,
 } from '../shared/ipc.js';
 
 export type {
+  BackupExportResult,
+  BackupFileSummary,
+  BackupKind,
+  BackupListResult,
+  BackupLocalResult,
+  BackupRestoreResult,
   CalendarCheckItem,
   CalendarCheckState,
   ComponentState,
@@ -20,6 +32,11 @@ export type {
   ConfigStatus,
   DesktopStatusSnapshot,
   DiagnosticEvent,
+  MigrationApplyResult,
+  MigrationItemKey,
+  MigrationItemSummary,
+  MigrationOffer,
+  MigrationOfferStatus,
   RuntimeUiState,
   GoogleCalendarListItemDto,
 } from '../shared/ipc.js';
@@ -49,6 +66,13 @@ export interface SerestaApi {
   linkBarberCalendar(input: { barberId: string; calendarId: string }): Promise<{ ok: boolean; calendarId: string; calendarUrl: string }>;
   verifyBarberCalendars(): Promise<CalendarCheckResult>;
   createBarberCalendar(input: { barberId: string }): Promise<CreateBarberCalendarResult>;
+  getMigrationOffer(): Promise<MigrationOffer>;
+  applyMigration(): Promise<MigrationApplyResult>;
+  dismissMigration(): Promise<MigrationOffer>;
+  listBackups(): Promise<BackupListResult>;
+  createLocalBackup(): Promise<BackupLocalResult>;
+  exportBackup(): Promise<BackupExportResult>;
+  restoreBackup(input?: { fileName?: string }): Promise<BackupRestoreResult>;
   onStatus(callback: (status: DesktopStatusSnapshot) => void): () => void;
   onRuntimeEvent(callback: (event: { type: string; [key: string]: unknown }) => void): () => void;
 }

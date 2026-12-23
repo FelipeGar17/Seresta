@@ -1,4 +1,4 @@
-﻿# Seguridad IPC y ventana (Fase 2)
+# Seguridad IPC y ventana (Fase 2)
 
 ## Configuración de `BrowserWindow`
 
@@ -28,14 +28,29 @@ No se expone `ipcRenderer` genérico ni módulos Node al renderer. No se usa `re
 
 ## Datos sensibles
 
-- No registrar mensajes de clientes, tokens ni teléfonos completos en logs/UI (reforzar en Fases 3/4).
+- No registrar mensajes de clientes, tokens ni teléfonos completos en logs/UI.
 - Estado/UI muestra detalles operativos generales (p. ej. calendario conectado) evitando exponer secretos.
+- Los logs de archivo y el diagnóstico exportado pasan por redacción/sanitización (`file-logger.ts`, `diagnostics.ts`).
 
 ## Fase 3
 
 - Canales añadidos (lista blanca): `runtime:retry`, `runtime:request-reauth`, `diagnostics:get`, `diagnostics:export`.
 - `diagnostics:export` muestra diálogo de guardado en main y escribe JSON sanitizado solo en la ruta elegida por el usuario; el renderer no recibe acceso directo al sistema de archivos.
 - El QR se transmite como data URL por estado IPC para renderizado en UI (`img-src ... data:` en CSP); no se persiste ni se registra en diagnóstico.
+
+## Fase 5 (migración y copias)
+
+- Migración legacy (decisión explícita del usuario, nunca automática):
+  - `migration:get-offer` (invoke): devuelve oferta pendiente (`pending`/`dismissed`/`completed`/`none`) y resumen de ítems copiables (sin rutas absolutas).
+  - `migration:apply` (invoke): copia ítems legacy elegibles a `userData` (copia, no mueve; no sobrescribe destino existente) y registra estado.
+  - `migration:dismiss` (invoke): registra que el usuario omitió la migración; no copia nada.
+- Copias de seguridad:
+  - `backup:list` (invoke): lista copias locales (`manual`/`pre-update`/`pre-restore`) con nombre/tamaño/fecha/tipo; sin rutas absolutas.
+  - `backup:create-local` (invoke): crea copia local en `userData/backups` (rotación por prefijo).
+  - `backup:export` (invoke): abre diálogo de guardado y exporta un paquete `.seresta-backup.json`.
+  - `backup:restore` (invoke): recibe opcionalmente `{ fileName }` de una copia local (validado como basename + sufijo `.seresta-backup.json`) o abre diálogo; valida el paquete antes de detener el runtime, detiene el runtime, crea respaldo previo de seguridad y restaura config + SQLite.
+- El renderer no recibe rutas del sistema para restaurar archivos arbitrarios: la restauración por nombre solo acepta copias listadas en el directorio de backups de la app.
+- La creación/exportación/restauración falla de forma explícita si no existe una configuración válida que respalde (según el flujo).
 
 ## Pendientes
 

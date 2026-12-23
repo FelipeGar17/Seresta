@@ -4,16 +4,23 @@ import Database from 'better-sqlite3';
 import { SqliteConversationStore } from './sqlite-conversation-store.js';
 import { SqliteReservationRepository } from './sqlite-reservation-repository.js';
 import { SqliteIncomingMessageStore } from './sqlite-incoming-message-store.js';
+import { SqliteBusinessCatalog } from './sqlite-business-catalog.js';
 import type { IncomingMessageStore } from '../../../../packages/core/src/messaging/incoming-message-store.js';
-import { initializeSqliteSchema, type SqliteDatabase } from './sqlite-schema.js';
+import {
+  SQLITE_SCHEMA_VERSION,
+  initializeSqliteSchema,
+  type SqliteDatabase,
+} from './sqlite-schema.js';
 
 export const DEFAULT_SQLITE_PATH = 'data/appointments.sqlite';
+export { SQLITE_SCHEMA_VERSION };
 
 export interface SqliteStorage {
   database: SqliteDatabase;
   conversations: SqliteConversationStore;
   reservations: SqliteReservationRepository;
   incomingMessages: IncomingMessageStore;
+  businessCatalog: SqliteBusinessCatalog;
   close(): void;
 }
 
@@ -40,8 +47,6 @@ function readUserVersion(databasePath: string): number {
     database.close();
   }
 }
-
-export const SQLITE_SCHEMA_VERSION = 1;
 
 export function openSqliteStorage(
   databasePath: string = DEFAULT_SQLITE_PATH,
@@ -78,6 +83,7 @@ export function openSqliteStorage(
       conversations: new SqliteConversationStore(database),
       reservations: new SqliteReservationRepository(database),
       incomingMessages: new SqliteIncomingMessageStore(database),
+      businessCatalog: new SqliteBusinessCatalog(database),
       close: () => database.close(),
     };
   } catch (error) {

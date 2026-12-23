@@ -31,6 +31,8 @@ type RuntimeLike = { start(): Promise<void>; stop(reason?: string): Promise<void
 export interface DesktopRuntimeServiceOptions {
   openExternal?: (url: string) => Promise<void> | void;
   getPaths?: () => Partial<AppPaths>;
+  /** Destino de logs técnicos sanitizados (normalmente archivo rotativo en userData/logs). */
+  log?: (level: 'info' | 'warning' | 'error', message: string) => void;
 }
 
 function stoppedComponents(): DesktopStatusSnapshot['components'] {
@@ -59,7 +61,7 @@ export class DesktopRuntimeService {
   private stopping = false;
   private connectingGoogle = false;
   private readonly listeners = new Set<Listener>();
-  private readonly diagnostics = new DiagnosticsStore();
+  private readonly diagnostics: DiagnosticsStore;
   private readonly options: DesktopRuntimeServiceOptions;
   private status: DesktopStatusSnapshot = {
     state: 'stopped',
@@ -69,6 +71,7 @@ export class DesktopRuntimeService {
 
   constructor(options: DesktopRuntimeServiceOptions = {}) {
     this.options = options;
+    this.diagnostics = new DiagnosticsStore(options.log);
   }
 
   private getPaths() {

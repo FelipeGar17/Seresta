@@ -2,8 +2,10 @@ import type { ConversationTurnResult } from '../../../packages/core/src/conversa
 import type { IncomingConversationHandler } from '../../../packages/core/src/messaging/incoming-message-processor.js';
 import type { RememberedBusiness } from './business-resolver.js';
 import {
+  extractRoutingCode,
   normalizeBusinessText,
   resolveBusiness,
+  stripRoutingCode,
   type BusinessDirectoryEntry,
   type BusinessResolution,
 } from './business-resolver.js';
@@ -73,6 +75,46 @@ const confirmReply = (business: BusinessDirectoryEntry): string =>
 const noLocalReply =
   'Para ayudarte, indica el nombre del local o inicia desde el enlace de ese local.';
 
+const ROUTING_MESSAGE_WORDS = new Set([
+  'agendar',
+  'agenda',
+  'buenas',
+  'buenos',
+  'cita',
+  'citas',
+  'con',
+  'consultar',
+  'de',
+  'el',
+  'en',
+  'favor',
+  'hola',
+  'la',
+  'las',
+  'los',
+  'necesito',
+  'para',
+  'por',
+  'precios',
+  'quiero',
+  'quisiera',
+  'reservar',
+  'reserva',
+  'servicios',
+  'una',
+  'un',
+  'ver',
+]);
+
+const isGenericRoutingMessage = (message: string): boolean => {
+  const words = normalizeBusinessText(stripRoutingCode(message))
+    .split(' ')
+    .filter(Boolean);
+  return words.every(
+    (word) => ROUTING_MESSAGE_WORDS.has(word) || /^\d+$/u.test(word),
+  );
+};
+
 export class IntermediaryMessageProcessor {
   constructor(
     private readonly directory: BusinessDirectoryPort,
@@ -86,7 +128,14 @@ export class IntermediaryMessageProcessor {
     customerKey: string,
   ): Promise<IntermediaryMessageOutcome> {
     const now = message.receivedAt;
-    const businesses = await this.directory.listActive();
+    const routingCode = extractRoutingCode(message.body);
+    const businesses =
+      routingCode.kind === 'invalid'
+        ? []
+        : routingCode.kind === 'one' &&
+            isGenericRoutingMessage(message.body)
+          ? await this.getBusinessByRoutingCode(routingCode.code)
+          : await this.directory.listActive();
     const resolution = resolveBusiness({
       message: message.body,
       businesses,
@@ -151,6 +200,13 @@ export class IntermediaryMessageProcessor {
       text: noLocalReply,
       resolution: { kind: 'not-found' },
     };
+  }
+
+  private async getBusinessByRoutingCode(
+    routingCode: string,
+  ): Promise<BusinessDirectoryEntry[]> {
+    const business = await this.directory.findActiveByRoutingCode(routingCode);
+    return business ? [business] : [];
   }
 
   private async handleSelectionReply(

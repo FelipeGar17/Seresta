@@ -60,8 +60,9 @@ export class SqliteReservationRepository implements ReservationRepository {
     this.database
       .prepare(
         `INSERT INTO reservations (
-          id, business_id, contact_id, status, starts_at, cancelled_at, payload
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          id, business_id, contact_id, status, starts_at, cancelled_at,
+          barber_id, payload
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO NOTHING`,
       )
       .run(
@@ -71,6 +72,7 @@ export class SqliteReservationRepository implements ReservationRepository {
         reservation.status,
         reservation.startsAt.toISOString(),
         reservation.cancelledAt?.toISOString() ?? null,
+        reservation.barberId ?? null,
         JSON.stringify(reservation),
       );
 
@@ -122,8 +124,9 @@ export class SqliteReservationRepository implements ReservationRepository {
       this.database
         .prepare(
           `INSERT INTO reservations (
-            id, business_id, contact_id, status, starts_at, cancelled_at, payload
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            id, business_id, contact_id, status, starts_at, cancelled_at,
+            barber_id, payload
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           reservation.id,
@@ -132,6 +135,7 @@ export class SqliteReservationRepository implements ReservationRepository {
           reservation.status,
           reservation.startsAt.toISOString(),
           reservation.cancelledAt?.toISOString() ?? null,
+          reservation.barberId ?? null,
           JSON.stringify(reservation),
         );
 
@@ -197,7 +201,7 @@ export class SqliteReservationRepository implements ReservationRepository {
       .prepare(
         `UPDATE reservations
          SET business_id = ?, contact_id = ?, status = ?, starts_at = ?,
-             cancelled_at = ?, payload = ?
+             cancelled_at = ?, barber_id = ?, payload = ?
          WHERE id = ?`,
       )
       .run(
@@ -206,6 +210,7 @@ export class SqliteReservationRepository implements ReservationRepository {
         reservation.status,
         reservation.startsAt.toISOString(),
         reservation.cancelledAt?.toISOString() ?? null,
+        reservation.barberId ?? null,
         JSON.stringify(reservation),
         reservation.id,
       );

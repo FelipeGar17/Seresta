@@ -4,6 +4,12 @@ import { IncomingMessageProcessor } from '../../../packages/core/src/messaging/i
 import { D1ConversationStore } from './d1-conversation-store.js';
 import { D1IncomingMessageStore } from './d1-incoming-message-store.js';
 import { D1ReservationRepository } from './d1-reservation-repository.js';
+import type { D1Database } from './shared/contracts.js';
+export type {
+  D1Database,
+  D1PreparedStatement,
+  D1Result,
+} from './shared/contracts.js';
 import {
   MAX_WEBHOOK_BODY_BYTES,
   WEBHOOK_MESSAGE_ID_RETENTION_MS,
@@ -12,28 +18,6 @@ import {
   matchesTestSender,
   parseWebhookEvents,
 } from './webhook-events.js';
-
-export interface D1Result {
-  success: boolean;
-  meta?: { changes?: number };
-}
-
-export interface D1PreparedStatement {
-  bind(...values: (string | number | null)[]): D1PreparedStatement;
-  first<T = Record<string, unknown>>(): Promise<T | null>;
-  all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
-  run(): Promise<D1Result>;
-}
-
-export interface D1Result<T = Record<string, unknown>> {
-  success: boolean;
-  meta?: { changes?: number };
-  results?: T[];
-}
-
-export interface D1Database {
-  prepare(query: string): D1PreparedStatement;
-}
 
 export interface Env {
   DB: D1Database;
@@ -48,6 +32,7 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   GOOGLE_REFRESH_TOKEN?: string;
+  CUSTOMER_LOOKUP_HMAC_SECRET?: string;
 }
 
 interface WorkerExecutionContext {
@@ -259,86 +244,173 @@ const handleNotification = async (
   );
 
   if (testMessages.length > 0) {
-    const {
-      WHATSAPP_ACCESS_TOKEN: accessToken,
-      WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
-      WHATSAPP_GRAPH_API_VERSION: graphApiVersion,
-      SERESTA_TEST_BUSINESS_CONFIG: serializedBusinessConfig,
-      GOOGLE_OAUTH_CLIENT_ID: googleClientId,
-      GOOGLE_OAUTH_CLIENT_SECRET: googleClientSecret,
-      GOOGLE_REFRESH_TOKEN: googleRefreshToken,
-    } = env;
-    if (
-      !context ||
-      !accessToken ||
-      !phoneNumberId ||
-      !graphApiVersion ||
-      !serializedBusinessConfig ||
-      !googleClientId ||
-      !googleClientSecret ||
-      !googleRefreshToken
-    ) {
-      return jsonResponse(503, {
-        error: 'The live test integration is missing required configuration.',
-      });
-    }
+    if (env.CUSTOMER_LOOKUP_HMAC_SECRET !== undefined) {
+      const {
+        WHATSAPP_ACCESS_TOKEN: accessToken,
+        WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
+        WHATSAPP_GRAPH_API_VERSION: graphApiVersion,
+        GOOGLE_OAUTH_CLIENT_ID: googleClientId,
+        GOOGLE_OAUTH_CLIENT_SECRET: googleClientSecret,
+        GOOGLE_REFRESH_TOKEN: googleRefreshToken,
+        CUSTOMER_LOOKUP_HMAC_SECRET: customerLookupSecret,
+      } = env;
+      if (
+        !context ||
+        !accessToken ||
+        !phoneNumberId ||
+        !graphApiVersion ||
+        !googleClientId ||
+        !googleClientSecret ||
+        !googleRefreshToken ||
+        !customerLookupSecret
+      ) {
+        return jsonResponse(503, {
+          error:
+            'The multi-business test integration is missing required configuration.',
+        });
+      }
 
-    try {
-      const businessConfigValue: unknown = JSON.parse(serializedBusinessConfig);
-      const businessConfig = parseBusinessConfig(businessConfigValue);
-      const [
-        { createWorkerCalendarConnector },
-        { createWhatsAppCloudTransport },
-      ] = await Promise.all([
-        import('./google-calendar-worker.js'),
-        import('./whatsapp-cloud-api.js'),
-      ]);
-      const coordinator = new ConversationCoordinator(
-        new D1ConversationStore(env.DB),
-        {
-          reservations: new D1ReservationRepository(env.DB),
+      try {
+        const [
+          { createIntermediaryEngine },
+          { createWorkerCalendarConnector },
+          { createWhatsAppCloudTransport },
+        ] = await Promise.all([
+          import('./engine/intermediary-engine.js'),
+          import('./google-calendar-worker.js'),
+          import('./whatsapp-cloud-api.js'),
+        ]);
+        const engine = createIntermediaryEngine({
+          database: env.DB,
           calendar: createWorkerCalendarConnector({
             clientId: googleClientId,
             clientSecret: googleClientSecret,
             refreshToken: googleRefreshToken,
           }),
-        },
-      );
-      const processor = new IncomingMessageProcessor(
-        new D1IncomingMessageStore(env.DB),
-        coordinator,
-        createWhatsAppCloudTransport({
+          customerLookupSecret,
+        });
+        const transport = createWhatsAppCloudTransport({
           accessToken,
           phoneNumberId,
           graphApiVersion,
-        }),
-        businessConfig,
-      );
-
-      for (const message of testMessages) {
-        await processor.accept({
-          messageId: message.messageId,
-          contactId: message.senderId,
-          whatsappId: message.senderId,
-          ...(message.phoneNumber
-            ? { customerPhone: message.phoneNumber }
-            : {}),
-          body: message.body,
-          receivedAt: message.receivedAt,
+        });
+        context.waitUntil(
+          Promise.all(
+            testMessages.map(async (message) => {
+              const outcome = await engine.handle(message);
+              await transport.sendMessage(
+                message.senderId,
+                outcome.kind === 'conversation'
+                  ? outcome.turn.reply
+                  : outcome.text,
+              );
+            }),
+          ).catch((error: unknown) => {
+            const detail =
+              error instanceof Error ? error.message : String(error);
+            console.error(
+              `No se pudo procesar el mensaje multi-local: ${detail}`,
+            );
+          }),
+        );
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(
+          `No se pudo preparar la integración multi-local: ${detail}`,
+        );
+        return jsonResponse(503, {
+          error:
+            'The multi-business test integration could not accept this message.',
         });
       }
-      context.waitUntil(
-        processor.drainPending().catch((error: unknown) => {
-          const detail = error instanceof Error ? error.message : String(error);
-          console.error(`No se pudo completar el procesamiento WhatsApp: ${detail}`);
-        }),
-      );
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      console.error(`No se pudo preparar la integración de prueba: ${detail}`);
-      return jsonResponse(503, {
-        error: 'The live test integration could not accept this message.',
-      });
+    } else {
+      const {
+        WHATSAPP_ACCESS_TOKEN: accessToken,
+        WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
+        WHATSAPP_GRAPH_API_VERSION: graphApiVersion,
+        SERESTA_TEST_BUSINESS_CONFIG: serializedBusinessConfig,
+        GOOGLE_OAUTH_CLIENT_ID: googleClientId,
+        GOOGLE_OAUTH_CLIENT_SECRET: googleClientSecret,
+        GOOGLE_REFRESH_TOKEN: googleRefreshToken,
+      } = env;
+      if (
+        !context ||
+        !accessToken ||
+        !phoneNumberId ||
+        !graphApiVersion ||
+        !serializedBusinessConfig ||
+        !googleClientId ||
+        !googleClientSecret ||
+        !googleRefreshToken
+      ) {
+        return jsonResponse(503, {
+          error: 'The live test integration is missing required configuration.',
+        });
+      }
+
+      try {
+        const businessConfigValue: unknown = JSON.parse(
+          serializedBusinessConfig,
+        );
+        const businessConfig = parseBusinessConfig(businessConfigValue);
+        const [
+          { createWorkerCalendarConnector },
+          { createWhatsAppCloudTransport },
+        ] = await Promise.all([
+          import('./google-calendar-worker.js'),
+          import('./whatsapp-cloud-api.js'),
+        ]);
+        const coordinator = new ConversationCoordinator(
+          new D1ConversationStore(env.DB),
+          {
+            reservations: new D1ReservationRepository(env.DB),
+            calendar: createWorkerCalendarConnector({
+              clientId: googleClientId,
+              clientSecret: googleClientSecret,
+              refreshToken: googleRefreshToken,
+            }),
+          },
+        );
+        const processor = new IncomingMessageProcessor(
+          new D1IncomingMessageStore(env.DB),
+          coordinator,
+          createWhatsAppCloudTransport({
+            accessToken,
+            phoneNumberId,
+            graphApiVersion,
+          }),
+          businessConfig,
+        );
+
+        for (const message of testMessages) {
+          await processor.accept({
+            messageId: message.messageId,
+            contactId: message.senderId,
+            whatsappId: message.senderId,
+            ...(message.phoneNumber
+              ? { customerPhone: message.phoneNumber }
+              : {}),
+            body: message.body,
+            receivedAt: message.receivedAt,
+          });
+        }
+        context.waitUntil(
+          processor.drainPending().catch((error: unknown) => {
+            const detail =
+              error instanceof Error ? error.message : String(error);
+            console.error(
+              `No se pudo completar el procesamiento WhatsApp: ${detail}`,
+            );
+          }),
+        );
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(`No se pudo preparar la integración de prueba: ${detail}`);
+        return jsonResponse(503, {
+          error:
+            'The live test integration could not accept this message.',
+        });
+      }
     }
   }
 

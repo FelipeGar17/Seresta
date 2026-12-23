@@ -5,7 +5,7 @@ import type {
   IncomingMessageStatus,
   IncomingMessageStore,
 } from '../../../packages/core/src/messaging/incoming-message-store.js';
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 
 interface IncomingMessageRow {
   message_id: string;

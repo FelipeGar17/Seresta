@@ -19,21 +19,21 @@ const TIPS_BY_SECTION: Record<Exclude<NavSection, 'dashboard'>, CompanionTip[]> 
   barbers: [
     {
       mascot: 'explicando',
-      title: '¿Cómo funcionan los calendarios por barbero?',
+      title: '¿Cómo funcionan los calendarios por persona?',
       message:
-        'Cada barbero activo usa su propio calendario en tu cuenta de Google. Así dos clientes pueden reservar a la misma hora si eligen barberos distintos.',
+        'Cada persona activa del equipo usa su propio calendario en tu cuenta de Google. Así dos clientes pueden reservar a la misma hora con profesionales distintos.',
     },
     {
       mascot: 'pensando',
       title: 'Baja segura sin perder historial',
       message:
-        'Si un barbero sale de vacaciones o deja el local, solo desmarca «Recibe citas». Sus citas anteriores y su calendario en Google quedan intactos.',
+        'Si alguien sale de vacaciones o deja el local, solo desmarca «Recibe citas». Sus citas anteriores y su calendario en Google quedan intactos.',
     },
     {
       mascot: 'feliz',
       title: 'Creación automática en 1 clic',
       message:
-        'Después de guardar barberos nuevos, pulsa «Crear calendarios faltantes» arriba y yo me encargo de crearlos y compartirlos con su correo.',
+        'Después de guardar el equipo, pulsa «Crear calendarios faltantes» arriba y yo me encargo de crearlos y compartirlos con su correo.',
     },
   ],
   connections: [
@@ -61,13 +61,27 @@ const TIPS_BY_SECTION: Record<Exclude<NavSection, 'dashboard'>, CompanionTip[]> 
       mascot: 'pensando',
       title: 'La duración del servicio manda',
       message:
-        'Calculo los huecos libres sumando los minutos de cada servicio en «Servicios». Asegúrate de poner la duración real que tarda el barbero.',
+        'Calculo los huecos libres sumando los minutos de cada servicio en «Servicios». Asegúrate de poner la duración real de cada atención.',
     },
     {
       mascot: 'feliz',
       title: 'Valida antes de guardar',
       message:
         'Si tienes dudas, pulsa «Validar» abajo: revisaré que no haya tramos cruzados ni campos faltantes antes de tocar tu configuración.',
+    },
+  ],
+  backups: [
+    {
+      mascot: 'explicando',
+      title: 'Copias locales, exportables y automáticas',
+      message:
+        'Desde aquí puedes crear una copia local o exportar un archivo para guardarlo fuera del equipo. Antes de actualizar o restaurar también se guarda un respaldo automático.',
+    },
+    {
+      mascot: 'trabajando',
+      title: 'Restaurar siempre con red de seguridad',
+      message:
+        'Al restaurar se detiene Seresta, se reemplazan la configuración y la base de datos local, y antes se conserva una copia de tus datos actuales para volver atrás.',
     },
   ],
   help: [

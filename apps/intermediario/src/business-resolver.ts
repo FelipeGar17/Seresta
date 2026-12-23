@@ -14,6 +14,11 @@ export interface RememberedBusiness {
   expiresAt: Date;
 }
 
+export type RoutingCodeMarker =
+  | { kind: 'none' }
+  | { kind: 'one'; code: string }
+  | { kind: 'invalid' };
+
 export type BusinessResolution =
   | {
       kind: 'resolved';
@@ -41,9 +46,7 @@ export const normalizeBusinessText = (value: string): string =>
     .replace(/[^\p{Letter}\p{Number}]+/gu, ' ')
     .trim();
 
-const extractRoutingCode = (
-  text: string,
-): { kind: 'none' } | { kind: 'one'; code: string } | { kind: 'invalid' } => {
+export const extractRoutingCode = (text: string): RoutingCodeMarker => {
   const markers = [...text.matchAll(/\[local:([^\]]*)\]/giu)];
   if (/\[local:/iu.test(text) && markers.length === 0) {
     return { kind: 'invalid' };
@@ -54,7 +57,7 @@ const extractRoutingCode = (
   }
   const uniqueCodes = [...new Set(codes.map((code) => code.toUpperCase()))];
   if (uniqueCodes.length > 1) return { kind: 'invalid' };
-  const code = uniqueCodes[0];
+  const code = codes[0];
   return code ? { kind: 'one', code } : { kind: 'none' };
 };
 

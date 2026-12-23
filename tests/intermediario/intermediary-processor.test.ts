@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseBusinessConfig } from '../../packages/core/src/config/load-config.js';
 import { ConversationCoordinator } from '../../packages/core/src/conversation/coordinator.js';
 import { MemoryConversationStore } from '../../packages/core/src/conversation/memory-store.js';
@@ -52,6 +52,21 @@ const DIRECTORY = [
     active: true,
   },
 ];
+
+const makeDirectoryPort = (
+  businesses: typeof DIRECTORY,
+): BusinessDirectoryPort => ({
+  async listActive() {
+    return businesses;
+  },
+  async findActiveByRoutingCode(routingCode) {
+    return businesses.find(
+      (entry) =>
+        entry.active &&
+        entry.routingCode.toUpperCase() === routingCode.toUpperCase(),
+    );
+  },
+});
 
 class MemoryLastBusinessMemory implements LastBusinessMemoryPort {
   readonly records = new Map<
@@ -137,11 +152,7 @@ const makeProcessor = (lastBusinessMemory: MemoryLastBusinessMemory) => {
       calendar: new MemoryReservationCalendar(),
     },
   );
-  const directory: BusinessDirectoryPort = {
-    async listActive() {
-      return DIRECTORY;
-    },
-  };
+  const directory = makeDirectoryPort(DIRECTORY);
   return {
     processor: new IntermediaryMessageProcessor(
       directory,
@@ -204,6 +215,84 @@ describe('Intermediary synthetic processor', () => {
       '[local:',
     );
     expect(memory.savedBusinessIds).toEqual([]);
+  });
+
+  it('uses the indexed routing-code lookup for a generic link message', async () => {
+    const lookup = vi.fn(async () => DIRECTORY[0]);
+    const directory: BusinessDirectoryPort = {
+      async listActive() {
+        throw new Error('A generic link must not scan active businesses');
+      },
+      findActiveByRoutingCode: lookup,
+    };
+    const memory = new MemoryLastBusinessMemory();
+    const { reservations } = makeProcessor(memory);
+    const processor = new IntermediaryMessageProcessor(
+      directory,
+      new ConversationCoordinator(new MemoryConversationStore(), {
+        now: () => NOW,
+        idFactory: () => 'indexed-route-conversation',
+        reservations,
+        calendar: new MemoryReservationCalendar(),
+      }),
+      memory,
+      new MemoryBusinessSelectionStore(),
+    );
+
+    const outcome = await expectConversation(
+      processor,
+      makeMessage(
+        'message-indexed-route',
+        'Hola, quiero agendar una cita [local:TEST-LOCAL]',
+      ),
+    );
+
+    expect(lookup).toHaveBeenCalledWith('TEST-LOCAL');
+    expect(outcome.businessId).toBe('synthetic-business');
+  });
+
+  it('keeps conflict checks when a routed message also names another local', async () => {
+    const secondBusiness = {
+      ...BUSINESS,
+      businessId: 'second-business',
+      googleCalendarId: 'second-calendar',
+    };
+    const businesses = [
+      { ...DIRECTORY[0]!, city: 'Medellín' },
+      {
+        business: secondBusiness,
+        routingCode: 'SECOND-LOCAL',
+        city: 'Bogotá',
+        active: true,
+      },
+    ];
+    const lookup = vi.fn(async () => businesses[0]);
+    const listActive = vi.fn(async () => businesses);
+    const processor = new IntermediaryMessageProcessor(
+      { listActive, findActiveByRoutingCode: lookup },
+      {
+        async handleMessage() {
+          throw new Error('Conflicting local choices must not reach the core');
+        },
+      },
+      new MemoryLastBusinessMemory(),
+      new MemoryBusinessSelectionStore(),
+    );
+
+    const outcome = await processor.handle(
+      makeMessage(
+        'message-conflicting-route',
+        'Quiero reservar en Barbería de prueba de Bogotá [local:TEST-LOCAL]',
+      ),
+      CUSTOMER_KEY,
+    );
+
+    expect(outcome).toMatchObject({
+      kind: 'selection-required',
+      text: expect.stringContaining('indican locales distintos'),
+    });
+    expect(listActive).toHaveBeenCalledOnce();
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it('resolves a local before the core and saves memory only after confirmation', async () => {
@@ -269,11 +358,7 @@ describe('Intermediary synthetic processor', () => {
       },
     };
     const processor = new IntermediaryMessageProcessor(
-      {
-        async listActive() {
-          return DIRECTORY;
-        },
-      },
+      makeDirectoryPort(DIRECTORY),
       coordinator,
       memory,
       new MemoryBusinessSelectionStore(),
@@ -330,11 +415,7 @@ describe('Intermediary synthetic processor', () => {
       },
     ];
     const processor = new IntermediaryMessageProcessor(
-      {
-        async listActive() {
-          return businesses;
-        },
-      },
+      makeDirectoryPort(businesses),
       coordinator,
       memory,
       new MemoryBusinessSelectionStore(),
@@ -390,7 +471,7 @@ describe('Intermediary synthetic processor', () => {
       },
     );
     const processor = new IntermediaryMessageProcessor(
-      { async listActive() { return businesses; } },
+      makeDirectoryPort(businesses),
       coordinator,
       memory,
       selections,

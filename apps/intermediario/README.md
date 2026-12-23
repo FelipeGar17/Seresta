@@ -32,14 +32,15 @@ notifications at `/webhook`. It stores unique message IDs in the local D1
 database, not message content or contact details. POST bodies are capped at
 5 MiB. A daily Cron removes deduplication IDs older than eight days, leaving a
 one-day buffer beyond Meta's documented seven-day webhook retry period. The
-webhook adapter recognizes text messages in memory and counts status events,
-but the deployed Worker does not pass messages to the booking core or persist
-status data. A local-only synthetic helper parses fixture webhook payloads,
-derives an HMAC customer key, routes through the intermediary processor backed
-by local D1 directory/selection stores, and captures reply text in memory. It
-does not call the Worker HTTP handler, perform webhook signature validation or
-message-ID deduplication, send replies, or use real contacts/services. Do not
-pass `--remote` or use production secrets for local checks.
+webhook adapter recognizes text messages and counts status events; status data
+is not persisted. In controlled staging, allowlisted text messages use either
+the legacy single-business pilot or, when `CUSTOMER_LOOKUP_HMAC_SECRET` is
+configured, the multi-business engine backed by D1's `business_directory`,
+conversation, reservation, and selection stores. The latter remains restricted
+to `TEST_SENDER_ID` and does not yet have the durable inbox/outbox and recovery
+guarantees planned for Fase 5. A local-only synthetic helper also routes
+fixture messages without calling the Worker HTTP handler or external
+services. Do not pass `--remote` or use production secrets for local checks.
 
 Webhook unit tests run from the repository root:
 
@@ -86,6 +87,16 @@ Meta's webhook signature, persists the webhook message ID and incoming message
 before acknowledging, then schedules processing with `ctx.waitUntil()`. This
 is a one-sender pilot, not a durable multi-user consumer: `waitUntil()` does
 not replace a queue/outbox with leases and recovery.
+
+The optional `CUSTOMER_LOOKUP_HMAC_SECRET` selects the multi-business staging
+path for the same allowlisted sender. It resolves `routing_code` against the
+unique D1 index for generic link-prefill messages and falls back to the active
+directory when message text may name a different local, preserving conflict
+checks. The engine passes the resolved business into the shared coordinator,
+which scopes conversations and reservations by `business_id`. This path is
+code- and mock-tested only; it was not deployed or exercised against live
+WhatsApp, Calendar, or D1 resources. It still uses the pilot's single Google
+refresh token, so per-owner Calendar isolation remains for Fase 4.
 
 The remote staging D1 migrations `0002`,
 `0003_business_directory_and_selection.sql`, and
@@ -137,6 +148,11 @@ GOOGLE_REFRESH_TOKEN
 META_WEBHOOK_VERIFY_TOKEN
 META_APP_SECRET
 ```
+
+`CUSTOMER_LOOKUP_HMAC_SECRET` is an optional staging secret, not part of the
+existing required-secret list. When configured, it selects the multi-business
+path; do not enable it against remote resources until the test directory and
+free-tier/no-charge validation plan are confirmed.
 
 `SERESTA_TEST_BUSINESS_CONFIG` must be a dedicated test-business JSON accepted
 by `parseBusinessConfig`; do not copy private production configuration. The

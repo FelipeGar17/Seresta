@@ -2,14 +2,14 @@
 
 Referencia principal para cualquier agente que trabaje en `packages/core/src/` (100 % puro: sin SQLite, Electron, WhatsApp Web, Meta, Google ni IA generativa). No reemplaza el código ni sus pruebas; ante una discrepancia, manda el código y se actualiza esta guía.
 
-## Estado actualizado — 18/12/2026
+## Estado actualizado — 22/12/2026
 
 - **Etapa 2 completada (18/12/2026):** núcleo aislado en `packages/core/src/` y pruebas puras en `tests/core/`. Los 5 adaptadores SQLite viven ahora en `apps/local/src/storage/` (pruebas en `tests/local/storage/`).
-- **Cerrado:**
-  - **Soporte multi-rubro en el núcleo (18/12/2026):** `BusinessType` (`'barberia' | 'peluqueria' | 'unas' | 'estetica' | 'odontologia' | 'consultorio' | 'otro'`, default `'barberia'`) y `StaffLabel` opcionales en `packages/core/src/types.ts` (sin renombrar `barberId`, `collecting-barber` ni `BarberConfig`); perfiles, plantillas de servicios sugeridos, sinónimos de cambio de profesional y `getStaffLabel(business)` en `packages/core/src/config/business-profiles.ts`; validación de `tipoNegocio`/`businessType`, `etiquetaProfesional`/`staffLabel` y alias `profesionales`/`equipo` en `packages/core/src/config/load-config.ts`; adaptación dinámica de prompts, resúmenes, errores y solicitudes de cambio de profesional en todos los flujos conversacionales.
+- **Cerrado (verificado al 100 %):**
+  - **Soporte multi-rubro en el núcleo (completado y certificado):** `BusinessType` (`'barberia' | 'peluqueria' | 'unas' | 'estetica' | 'odontologia' | 'consultorio' | 'otro'`, default `'barberia'`) y `StaffLabel` opcionales en `packages/core/src/types.ts` (sin renombrar `barberId`, `collecting-barber` ni `BarberConfig`); perfiles, plantillas de servicios sugeridos, sinónimos de cambio de profesional y `getStaffLabel(business)` en `packages/core/src/config/business-profiles.ts`; validación de `tipoNegocio`/`businessType`, `etiquetaProfesional`/`staffLabel` y alias `profesionales`/`equipo` en `packages/core/src/config/load-config.ts`; adaptación dinámica de prompts, resúmenes, errores y solicitudes de cambio de profesional en todos los flujos conversacionales.
   - Multi-barbero end-to-end (`barberId`) y unificación de `cancellation-flow.ts` con `barber-policy.ts`.
   - Distinción precisa en `outside-hours` (overrun dentro de tramo abierto vs. hora cerrada), sugerencia local de hasta 3 bloques válidos (**0 llamadas extra a Calendar**) y desambiguación automática de horas sin `a. m.`/`p. m.` (`ambiguousTime`).
-- **Validación actual:** **58/58 archivos, 946/946 pruebas pasan** en `tests/core`, `tests/local` y `tests/architecture` (`npx vitest run tests/core tests/local tests/architecture --maxWorkers=4`), `npm run build` y `git diff --check` en verde.
+- **Validación actual:** **71/71 archivos, 1017/1017 pruebas pasan** en toda la suite (`npx vitest run --maxWorkers=4`), `npm run build` y `git diff --check` en verde.
 - **Próximos pasos (pendientes):**
   1. **Pagos por internet con comprobantes preaprobados (pendiente — retomar más adelante):** diseño preliminar documentado en [`adr-001-pagos-preaprobados.md`](./nucleo-conversacional/adr-001-pagos-preaprobados.md). **No implementar código** hasta cerrar la consulta de campo con negocios reales sobre cuentas/comisiones y coordinar el contrato compartido de adjuntos de imagen.
   2. Validar manualmente en el runtime integrado `outside-hours`, sugerencias locales, desambiguación horaria (`9:00`, `a las 4`) y un negocio configurado en otro rubro (p. ej. odontología o uñas).

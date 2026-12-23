@@ -1,0 +1,27 @@
+{
+  "name": "seresta-portal-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev:ui": "vite --port 5173",
+    "dev:api": "npx --prefix .. wrangler dev --local --port 8788 --config ./wrangler.local.jsonc",
+    "db:local": "npx --prefix .. wrangler d1 migrations apply seresta-portal-local --local --config ./wrangler.local.jsonc",
+    "build": "tsc -b && vite build",
+    "preview:worker": "npm run build && npm run db:local && npm run dev:api"
+  },
+  "dependencies": {
+    "motion": "^12.6.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

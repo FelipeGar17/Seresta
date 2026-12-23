@@ -172,7 +172,7 @@ export function transitionToast(
       if (hasCalendarProblem(status)) {
         return {
           type: 'warning',
-          title: 'Revisa los calendarios de tus barberos',
+          title: 'Revisa los calendarios del equipo',
           detail: 'Un calendario de Google ya no está disponible. Crea uno nuevo o vincula otro existente.',
         };
       }

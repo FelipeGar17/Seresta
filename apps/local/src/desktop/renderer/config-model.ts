@@ -7,6 +7,8 @@
  * buscando por `originalId` (identidad estable), nunca por posición `[index]`.
  */
 
+import { normalizeUiBusinessType } from './business-profile-ui.js';
+
 export type JsonObject = Record<string, unknown>;
 
 export type WeekdayKey =
@@ -308,7 +310,7 @@ export function readBarbers(config: JsonObject | undefined, isoDate: string): Ba
 function mapBarber(config: JsonObject, barberId: string, change: (entry: JsonObject) => JsonObject): JsonObject {
   const entries = readBarberEntries(config);
   if (!entries.some((entry) => readString(entry, 'id') === barberId)) {
-    throw new Error('No encontré a ese barbero en la configuración guardada. Actualiza la pantalla e inténtalo de nuevo.');
+    throw new Error('No encontré a esa persona en la configuración guardada. Actualiza la pantalla e inténtalo de nuevo.');
   }
   const next: JsonObject = {
     ...config,
@@ -524,7 +526,7 @@ export function configToFormDraft(config: JsonObject | undefined): BusinessFormD
     timeZone: readString(config, 'zonaHoraria', 'timeZone') ?? systemTz,
     whatsappNumber: readString(config, 'whatsappNumero', 'whatsappNumber') ?? '',
     calendarId: readString(config, 'calendarId') ?? '',
-    businessType: readString(config, 'tipoNegocio', 'businessType') ?? 'barberia',
+    businessType: normalizeUiBusinessType(readString(config, 'tipoNegocio', 'businessType')),
     staffLabelSingular: staffLabel.singular,
     staffLabelPlural: staffLabel.plural,
     services,
@@ -639,7 +641,7 @@ export function formDraftToConfig(draft: BusinessFormDraft, originalRaw: JsonObj
 
   const horariosAtencion = serializeWeeklyHoursDraft(draft.businessHours);
 
-  const businessType = draft.businessType.trim() || 'barberia';
+  const businessType = normalizeUiBusinessType(draft.businessType);
   const staffSingular = draft.staffLabelSingular.trim();
   const staffPlural = draft.staffLabelPlural.trim();
 

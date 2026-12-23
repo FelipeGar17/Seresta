@@ -28,7 +28,12 @@ import {
   createEmptyBarberDraft,
   createEmptyServiceDraft,
 } from '../config-model.js';
-import { UI_BUSINESS_PROFILES, getUiBusinessProfile } from '../business-profile-ui.js';
+import {
+  UI_BUSINESS_PROFILES,
+  getUiBusinessProfile,
+  staffPluralLabel,
+  staffSingularLabel,
+} from '../business-profile-ui.js';
 import type {
   BarberDraft,
   BusinessFormDraft,
@@ -37,7 +42,6 @@ import type {
 } from '../config-model.js';
 import {
   FIRST_RUN_STEPS,
-  QUICK_SERVICE_PRESETS,
   createFirstRunDraft,
   firstFailingStep,
   firstRunStepChecks,
@@ -45,7 +49,7 @@ import {
   normalizeWhatsappDigits,
   summarizeWeeklyHours,
 } from '../first-run.js';
-import type { FirstRunStepId, ServicePreset } from '../first-run.js';
+import type { FirstRunStepId } from '../first-run.js';
 import { notify } from '../notify.js';
 import { GoogleCalendarAuthGuide, WhatsAppQrStepsGuide } from './ConnectionGuides.js';
 import { HoursEditor } from './HoursEditor.js';
@@ -96,6 +100,15 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     () => draft.barbers.map((b) => b.name.trim()).filter(Boolean),
     [draft.barbers],
   );
+  const staffLabels = {
+    businessType: draft.businessType,
+    staffLabelSingular: draft.staffLabelSingular,
+    staffLabelPlural: draft.staffLabelPlural,
+  };
+  const staffSingularCap = staffSingularLabel(staffLabels);
+  const staffPluralCap = staffPluralLabel(staffLabels);
+  const staffSingular = staffSingularCap.toLocaleLowerCase('es-CO');
+  const staffPlural = staffPluralCap.toLocaleLowerCase('es-CO');
 
   function patchDraft(patch: Partial<BusinessFormDraft>): void {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -280,7 +293,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
       setGoogleState('connected');
       notify.success(
         '¡Cuenta de Google conectada!',
-        'Excelente. Ahora elige o crea con un clic la agenda de tu barbería.',
+        'Excelente. Ahora elige o crea con un clic la agenda de tu negocio.',
       );
       setCalendarList(null);
       setCalendarError(null);
@@ -294,7 +307,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
 
   async function handleCreateCalendar(): Promise<void> {
     if (busy !== null) return;
-    const summary = newCalendarName.trim() || `${draft.name.trim() || 'Mi barbería'} - Citas`;
+    const summary = newCalendarName.trim() || `${draft.name.trim() || 'Mi negocio'} - Citas`;
     setBusy('create-calendar');
     try {
       const created = await api.createGoogleCalendar({
@@ -359,14 +372,13 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
         await props.onReloadConfig();
         if (!ensured.ok) {
           pending =
-            ensured.error ?? 'No se pudieron crear todos los calendarios individuales de los barberos.';
+            ensured.error ?? 'No se pudieron crear todos los calendarios individuales del equipo.';
         }
       } catch (error) {
-        pending = `Tu barbería se guardó, pero quedaron pendientes las agendas individuales: ${errorMessage(error)}`;
+        pending = `Tu negocio se guardó, pero quedaron pendientes las agendas individuales: ${errorMessage(error)}`;
       }
     } else if (namedBarbers.length > 0 && googleState !== 'connected') {
-      pending =
-        'Recuerda conectar Google Calendar y pulsar «Crear calendarios faltantes» en la sección Barberos.';
+      pending = `Recuerda conectar Google Calendar y pulsar «Crear calendarios faltantes» en la sección «${staffPluralCap}».`;
     }
 
     setBusy(null);
@@ -375,7 +387,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
     }
     props.onFinish({
       startRuntime,
-      businessName: draft.name.trim() || 'tu barbería',
+      businessName: draft.name.trim() || 'tu negocio',
     });
   }
 
@@ -669,8 +681,8 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                     <div>
                       <strong>Modo actual: Atiendo solo yo (1 agenda general)</strong>
                       <p class="field-hint">
-                        Si trabajas solo, no hace falta agregar a nadie: pulsa «Continuar». Si hay más
-                        barberos, agrégalos con el botón de la derecha.
+                        Si trabajas solo, no hace falta agregar a nadie: pulsa «Continuar». Si hay más{' '}
+                        {staffPlural}, agrégalos con el botón de la derecha.
                       </p>
                     </div>
                   </>
@@ -678,10 +690,13 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   <>
                     <IconUsers size={22} aria-hidden="true" />
                     <div>
-                      <strong>Equipo de {draft.barbers.length} barbero(s) registrado(s)</strong>
+                      <strong>
+                        Equipo: {draft.barbers.length}{' '}
+                        {draft.barbers.length === 1 ? staffSingular : staffPlural}
+                      </strong>
                       <p class="field-hint">
-                        Cada barbero tendrá su propio calendario en Google para poder atender clientes a la
-                        misma hora sin cruzarse.
+                        Cada {staffSingular} tendrá su propio calendario en Google para poder atender
+                        clientes a la misma hora sin cruzarse.
                       </p>
                     </div>
                   </>
@@ -689,7 +704,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
               </div>
               <button type="button" class="btn btn-primary btn-sm" onClick={addBarber}>
                 <IconUserPlus size={16} aria-hidden="true" />
-                Agregar barbero
+                Agregar {staffSingular}
               </button>
             </div>
 
@@ -697,7 +712,9 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
               <div class="service-editor-card" key={barber.uid}>
                 <div class="first-run-team-grid">
                   <label class="field">
-                    <span class="field-label">Nombre visible del barbero #{index + 1} *</span>
+                    <span class="field-label">
+                      Nombre visible — {staffSingular} #{index + 1} *
+                    </span>
                     <input
                       type="text"
                       class="input"
@@ -721,8 +738,8 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   <button
                     type="button"
                     class="btn btn-sm btn-danger-ghost btn-icon"
-                    title="Quitar barbero"
-                    aria-label={`Quitar barbero ${barber.name || index + 1}`}
+                    title={`Quitar ${staffSingular}`}
+                    aria-label={`Quitar ${staffSingular} ${barber.name || index + 1}`}
                     onClick={() => removeBarber(barber.uid)}
                   >
                     <IconTrash size={16} aria-hidden="true" />
@@ -802,7 +819,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                         Opción recomendada: crear una agenda nueva exclusiva para tus citas
                       </h3>
                       <p class="surface-card-meta">
-                        Así no mezclas citas de la barbería con recordatorios personales de tu Gmail.
+                        Así no mezclas las citas del negocio con recordatorios personales de tu Gmail.
                       </p>
                     </div>
                   </div>
@@ -813,7 +830,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                         <input
                           type="text"
                           class="input"
-                          placeholder={`${draft.name.trim() || 'Mi barbería'} - Citas`}
+                          placeholder={`${draft.name.trim() || 'Mi negocio'} - Citas`}
                           value={newCalendarName}
                           onInput={(e) => setNewCalendarName(e.currentTarget.value)}
                         />
@@ -933,7 +950,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
               </div>
               <div class="surface-card-body first-run-summary">
                 {renderSummaryRow(
-                  'Barbería y WhatsApp',
+                  'Negocio y WhatsApp',
                   draft.name.trim() || 'Sin nombre',
                   `+${normalizeWhatsappDigits(draft.whatsappNumber)} · ${draft.timeZone.trim()}`,
                   'business',
@@ -949,10 +966,10 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                 )}
                 {renderSummaryRow('Horario general', summarizeWeeklyHours(draft), '', 'hours')}
                 {renderSummaryRow(
-                  'Equipo de barberos',
+                  `Equipo de ${staffPlural}`,
                   namedBarbers.length === 0
                     ? 'Atiendo solo yo (agenda general)'
-                    : `${namedBarbers.join(' · ')} (se creará 1 agenda por barbero)`,
+                    : `${namedBarbers.join(' · ')} (se creará 1 agenda por ${staffSingular})`,
                   '',
                   'team',
                 )}
@@ -1055,7 +1072,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
             <SerestaDialogueCard
               mascot="saludo"
               poseKey="wizard-welcome"
-              title="¡Hola! Soy Seresta, la recepcionista virtual de tu barbería"
+              title="¡Hola! Soy Seresta, la recepcionista virtual de tu negocio"
               badge="Bienvenida"
               message="No necesitas saber de computación: yo te acompaño paso a paso para dejar listas tus citas por WhatsApp y tu agenda en Google Calendar. Cuando terminemos (o si prefieres explorar antes), te haré un recorrido iluminando cada botón."
             />
@@ -1067,7 +1084,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                 </div>
                 <div>
                   <strong>1. Tu local y servicios</strong>
-                  <p>Cómo se llama tu barbería, qué cortes haces y cuántos minutos dura cada uno.</p>
+                  <p>Cómo se llama tu negocio, qué servicios ofreces y cuántos minutos dura cada uno.</p>
                 </div>
               </div>
 
@@ -1087,7 +1104,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                 </div>
                 <div>
                   <strong>3. Agenda en tu Gmail</strong>
-                  <p>Conectamos Google Calendar en 3 clics para que tú y tus barberos vean las citas en su celular.</p>
+                  <p>Conectamos Google Calendar en 3 clics para que tú y tu equipo vean las citas en su celular.</p>
                 </div>
               </div>
 

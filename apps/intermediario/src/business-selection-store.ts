@@ -1,4 +1,4 @@
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 
 export const BUSINESS_SELECTION_TTL_MS = 10 * 60 * 1000;
 

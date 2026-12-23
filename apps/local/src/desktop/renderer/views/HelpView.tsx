@@ -82,9 +82,9 @@ export function HelpView(props: HelpViewProps) {
         </article>
 
         <article class="help-card">
-          <h3>¿Se borran citas si desactivo a un barbero?</h3>
+          <h3>¿Se borran citas si desactivo a alguien del equipo?</h3>
           <p>
-            No. Desactivar a un barbero es una baja segura: deja de ofrecerse para nuevas citas, pero conserva su historial y su calendario de Google.
+            No. Desactivar a una persona del equipo es una baja segura: deja de ofrecerse para nuevas citas, pero conserva su historial y su calendario de Google.
           </p>
         </article>
 

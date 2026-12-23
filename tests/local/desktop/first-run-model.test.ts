@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseBusinessConfig } from '../../../packages/core/src/config/load-config.js';
+import { getStaffLabel } from '../../../packages/core/src/config/business-profiles.js';
+import {
+  getUiBusinessProfile,
+  UI_BUSINESS_PROFILES,
+} from '../../../apps/local/src/desktop/renderer/business-profile-ui.js';
 import {
   createEmptyBarberDraft,
   createEmptyServiceDraft,
@@ -8,7 +13,6 @@ import {
 import type { BusinessFormDraft } from '../../../apps/local/src/desktop/renderer/config-model.js';
 import {
   FIRST_RUN_STEPS,
-  QUICK_SERVICE_PRESETS,
   createFirstRunDraft,
   firstFailingStep,
   firstRunStepChecks,
@@ -52,7 +56,7 @@ describe('asistente de primera ejecución · pasos', () => {
       expect(step.serestaTipTitle.length).toBeGreaterThan(3);
       expect(step.serestaTip.length).toBeGreaterThan(10);
     }
-    expect(QUICK_SERVICE_PRESETS.length).toBeGreaterThanOrEqual(3);
+    expect(getUiBusinessProfile('barberia').suggestedServices.length).toBeGreaterThanOrEqual(3);
   });
 
   it('valida nombre, WhatsApp con código de país y zona horaria', () => {
@@ -217,5 +221,44 @@ describe('asistente de primera ejecución · configuración final', () => {
     const raw = firstRunToConfig(draft, undefined);
     expect(raw.businessId).toBe('studio-nova');
     expect(raw.nombre).toBe('Studio Nova');
+  });
+
+  it('guarda tipo de negocio y etiqueta personalizada que el Núcleo acepta', () => {
+    const draft = validDraft();
+    draft.businessType = 'odontologia';
+    const dentalRaw = firstRunToConfig(draft, undefined);
+    expect(dentalRaw.tipoNegocio).toBe('odontologia');
+    expect(dentalRaw.etiquetaProfesional).toBeUndefined();
+    const dental = parseBusinessConfig(dentalRaw);
+    expect(dental.businessType).toBe('odontologia');
+    expect(dental.staffLabel).toBeUndefined();
+    expect(getStaffLabel(dental)).toEqual({ singular: 'odontólogo', plural: 'odontólogos' });
+
+    draft.businessType = 'otro';
+    draft.staffLabelSingular = 'terapeuta';
+    draft.staffLabelPlural = 'terapeutas';
+    const customRaw = firstRunToConfig(draft, undefined);
+    const custom = parseBusinessConfig(customRaw);
+    expect(custom.businessType).toBe('otro');
+    expect(custom.staffLabel).toEqual({ singular: 'terapeuta', plural: 'terapeutas' });
+  });
+
+  it('usa el perfil del Núcleo para etiquetas y servicios sugeridos', () => {
+    expect(UI_BUSINESS_PROFILES.map((profile) => profile.type)).toEqual([
+      'barberia',
+      'peluqueria',
+      'unas',
+      'estetica',
+      'odontologia',
+      'consultorio',
+      'otro',
+    ]);
+    expect(getUiBusinessProfile('unas').displayName).toBe('Estudio de uñas');
+    expect(getUiBusinessProfile('unas').suggestedServices[0]?.name).toBe('Manicura tradicional');
+    expect(getUiBusinessProfile('tipo-inexistente').type).toBe('barberia');
+    expect(getUiBusinessProfile('otro')).toMatchObject({
+      staffSingular: 'profesional',
+      staffPlural: 'profesionales',
+    });
   });
 });

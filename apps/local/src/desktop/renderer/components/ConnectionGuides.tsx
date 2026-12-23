@@ -94,7 +94,7 @@ export function GoogleCalendarAuthGuide({ compact = false }: GoogleCalendarAuthG
           <IconCalendarCheck size={20} aria-hidden="true" />
           <p class="guide-intro-text">
             <strong>¿Para qué sirve conectar Google Calendar?</strong> Es la agenda gratuita de tu correo{' '}
-            <strong>Gmail</strong>. Cada cita confirmada aparecerá sola en tu celular (y en el de cada barbero)
+            <strong>Gmail</strong>. Cada cita confirmada aparecerá sola en tu celular (y en el de cada persona del equipo)
             para que nunca se crucen dos clientes a la misma hora.
           </p>
         </div>

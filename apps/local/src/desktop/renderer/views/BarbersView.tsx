@@ -187,8 +187,8 @@ export function BarbersView(props: BarbersViewProps) {
     });
     markDirty(true);
     notify.info(
-      'Nueva tarjeta de barbero creada',
-      'Escribe su nombre en la tarjeta resaltada y luego pulsa «Guardar barberos».',
+      `Nueva tarjeta de ${staffSingularLower} creada`,
+      `Escribe su nombre en la tarjeta resaltada y luego pulsa «Guardar ${staffPluralLower}».`,
     );
   }
 
@@ -245,8 +245,10 @@ export function BarbersView(props: BarbersViewProps) {
     setBarbers((prev) => prev.filter((b) => b.uid !== barber.uid));
     markDirty(true);
     notify.info(
-      `Se quitó a ${barber.name.trim() || 'el barbero'} del borrador`,
-      'Recuerda pulsar «Guardar barberos» para confirmar el cambio.',
+      barber.name.trim()
+        ? `Se quitó a ${barber.name.trim()} del borrador`
+        : 'Se quitó una tarjeta del borrador',
+      `Recuerda pulsar «Guardar ${staffPluralLower}» para confirmar el cambio.`,
     );
   }
 
@@ -255,7 +257,7 @@ export function BarbersView(props: BarbersViewProps) {
     setBarbers(reset);
     setExpandedUids(defaultExpandedSet(reset));
     markDirty(false);
-    notify.info('Cambios descartados', 'Se restauró la lista de barberos guardada.');
+    notify.info('Cambios descartados', 'Se restauró la lista del equipo guardada.');
   }
 
   async function handleSave(): Promise<void> {
@@ -268,18 +270,18 @@ export function BarbersView(props: BarbersViewProps) {
       markDirty(false);
       props.onCelebrate(
         '¡Equipo actualizado!',
-        'Los datos de tus barberos quedaron guardados en Seresta.',
+        'Los datos de tu equipo quedaron guardados en Seresta.',
       );
       if (props.runtimeState === 'ready') {
         notify.success(
-          'Barberos guardados correctamente',
-          'Si agregaste barberos o cambiaste horarios, reinicia Seresta en Inicio para aplicar el nuevo catálogo.',
+          'Equipo guardado correctamente',
+          'Si agregaste personas o cambiaste horarios, reinicia Seresta en Inicio para aplicar el nuevo catálogo.',
         );
       } else {
-        notify.success('Barberos guardados correctamente', 'Los cambios ya quedaron registrados en tu negocio.');
+        notify.success('Equipo guardado correctamente', 'Los cambios ya quedaron registrados en tu negocio.');
       }
     } catch (error) {
-      notify.error('No se pudieron guardar los barberos', errorMessage(error));
+      notify.error('No se pudieron guardar los cambios del equipo', errorMessage(error));
     } finally {
       setBusy(null);
     }
@@ -299,7 +301,7 @@ export function BarbersView(props: BarbersViewProps) {
       if (!auth.connected) {
         setCalendarChecks([]);
         setCalendarCheckNotice(
-          'Conecta Google Calendar para comprobar si los calendarios de tus barberos siguen disponibles.',
+          'Conecta Google Calendar para comprobar si los calendarios del equipo siguen disponibles.',
         );
         return;
       }
@@ -319,10 +321,10 @@ export function BarbersView(props: BarbersViewProps) {
           return next;
         });
         setCalendarCheckNotice(
-          `Atención: ${brokenBarberIds.size} barbero(s) requieren revisar su calendario antes de atender citas.`,
+          `Atención: ${brokenBarberIds.size} miembro(s) del equipo requieren revisar su calendario antes de atender citas.`,
         );
       } else {
-        setCalendarCheckNotice('Todos los calendarios de barberos activos están verificados en Google.');
+        setCalendarCheckNotice('Todos los calendarios del equipo activo están verificados en Google.');
       }
     } catch (error) {
       setCalendarChecks([]);
@@ -343,21 +345,21 @@ export function BarbersView(props: BarbersViewProps) {
     const barberId = barber.originalId;
     if (!barberId) {
       notify.warning(
-        'Guarda el barbero primero',
-        'Pulsa «Guardar barberos» para que Seresta pueda crear su calendario.',
+        `Guarda la tarjeta de ${staffSingularLower} primero`,
+        `Pulsa «Guardar ${staffPluralLower}» para que Seresta pueda crear su calendario.`,
       );
       return;
     }
     if (dirty) {
       notify.warning(
         'Guarda los cambios primero',
-        'Antes de crear un calendario, guarda los cambios pendientes de barberos.',
+        'Antes de crear un calendario, guarda los cambios pendientes del equipo.',
       );
       return;
     }
     const confirmed = await confirmAction({
-      title: `¿Crear un calendario nuevo para ${barber.name.trim() || 'este barbero'}?`,
-      text: 'Se creará un calendario nuevo en la cuenta de Google conectada y quedará vinculado a este barbero. Los eventos del calendario anterior no se recuperan.',
+      title: `¿Crear un calendario nuevo para ${barber.name.trim() || 'esta persona'}?`,
+      text: 'Se creará un calendario nuevo en la cuenta de Google conectada y quedará vinculado a esta persona. Los eventos del calendario anterior no se recuperan.',
       confirmText: 'Sí, crear calendario',
       cancelText: 'Cancelar',
       tone: 'warning',
@@ -373,8 +375,8 @@ export function BarbersView(props: BarbersViewProps) {
         'Calendario creado',
         `${
           result.shared
-            ? 'Se creó y se compartió con el correo del barbero.'
-            : 'Quedó vinculado a este barbero. Si usa otro correo, compártelo desde Google Calendar.'
+            ? 'Se creó y se compartió con el correo de la persona.'
+            : 'Quedó vinculado a esta persona. Si usa otro correo, compártelo desde Google Calendar.'
         }${
           props.runtimeState === 'ready'
             ? ' Reinicia Seresta en Inicio para que empiece a usarlo.'
@@ -383,7 +385,7 @@ export function BarbersView(props: BarbersViewProps) {
       );
       props.onCelebrate(
         '¡Calendario listo!',
-        `La agenda de ${barber.name.trim() || 'tu barbero'} ya está en Google Calendar.`,
+        `La agenda de ${barber.name.trim() || 'tu equipo'} ya está en Google Calendar.`,
       );
       void refreshCalendarChecks();
     } catch (error) {
@@ -423,7 +425,7 @@ export function BarbersView(props: BarbersViewProps) {
   async function handleLinkCalendar(barber: BarberDraft, index: number, calendarId: string): Promise<void> {
     if (calendarBusy) return;
     if (dirty) {
-      notify.warning('Guarda los cambios primero', 'Antes de vincular un calendario, guarda los cambios pendientes de barberos.');
+      notify.warning('Guarda los cambios primero', 'Antes de vincular un calendario, guarda los cambios pendientes del equipo.');
       return;
     }
     const id = barberIdFor(barber, index);
@@ -432,7 +434,7 @@ export function BarbersView(props: BarbersViewProps) {
       await api.linkBarberCalendar({ barberId: id, calendarId });
       await props.onReloadConfig();
       setCalendarChecks((prev) => prev.filter((item) => item.barberId !== id));
-      notify.success('Calendario vinculado', `Se vinculó el calendario al barbero ${barber.name || id}.`);
+      notify.success('Calendario vinculado', `Se vinculó el calendario a ${barber.name || id}.`);
       setCalendarListForUid(null);
       void refreshCalendarChecks();
     } catch (error) {
@@ -449,8 +451,8 @@ export function BarbersView(props: BarbersViewProps) {
       return;
     }
     const confirmed = await confirmAction({
-      title: `¿Desvincular calendario de ${barber.name || 'este barbero'}?`,
-      text: 'Se quitará el vínculo local en Seresta, pero el calendario y sus eventos en Google NO se borrarán. Mientras este barbero esté activo y sin calendario, Seresta no podrá iniciar hasta que crees o vincules uno.',
+      title: `¿Desvincular calendario de ${barber.name || 'esta persona'}?`,
+      text: 'Se quitará el vínculo local en Seresta, pero el calendario y sus eventos en Google NO se borrarán. Mientras esta persona esté activa y sin calendario, Seresta no podrá iniciar hasta que crees o vincules uno.',
       confirmText: 'Sí, desvincular',
       cancelText: 'Cancelar',
       tone: 'warning',
@@ -469,7 +471,7 @@ export function BarbersView(props: BarbersViewProps) {
       if (props.runtimeState === 'ready') {
         notify.warning(
           'Calendario desvinculado',
-          'Este barbero quedó sin agenda. Crea o vincula un calendario y reinicia Seresta en Inicio.',
+          'Esta persona quedó sin agenda. Crea o vincula un calendario y reinicia Seresta en Inicio.',
         );
       } else {
         notify.success(
@@ -489,7 +491,7 @@ export function BarbersView(props: BarbersViewProps) {
     if (dirty) {
       notify.warning(
         'Primero guarda tus cambios',
-        'Pulsa «Guardar barberos» antes de crear los calendarios faltantes en Google.',
+        `Pulsa «Guardar ${staffPluralLower}» antes de crear los calendarios faltantes en Google.`,
       );
       return;
     }
@@ -503,14 +505,14 @@ export function BarbersView(props: BarbersViewProps) {
         if (result.createdCount > 0) {
           props.onCelebrate(
             `¡${result.createdCount} calendario(s) listo(s)!`,
-            'Cada barbero ya tiene su agenda creada en Google Calendar.',
+            'Cada persona del equipo activo ya tiene su agenda creada en Google Calendar.',
           );
           notify.success(
             `Listo: ${result.createdCount} calendario(s) creado(s)`,
-            'Cada barbero ya tiene su propio calendario vinculado.',
+            'Cada persona del equipo activo ya tiene su propio calendario vinculado.',
           );
         } else {
-          notify.info('No faltan calendarios', 'Todos los barberos activos ya tienen calendario.');
+          notify.info('No faltan calendarios', 'Todo el equipo activo ya tiene calendario.');
         }
       } else {
         const detail = result.errors.map((e) => `${e.barberId}: ${e.message}`).join(' · ');
@@ -531,7 +533,7 @@ export function BarbersView(props: BarbersViewProps) {
         <div>
           <h1 class="view-title">{staffPlural} y calendarios</h1>
           <p class="view-subtitle">
-            Haz clic en cualquier barbero para expandir o minimizar su ficha y editar sus datos con comodidad.
+            Haz clic en cualquier tarjeta para expandir o minimizar la ficha y editar sus datos con comodidad.
           </p>
         </div>
 
@@ -564,7 +566,7 @@ export function BarbersView(props: BarbersViewProps) {
         <span class="field-hint" role="status">
           {calendarCheckBusy
             ? 'Comprobando calendarios en Google…'
-            : (calendarCheckNotice ?? 'Comprueba que los calendarios de tus barberos sigan disponibles en Google.')}
+            : (calendarCheckNotice ?? 'Comprueba que los calendarios del equipo sigan disponibles en Google.')}
         </span>
         {!calendarCheckBusy && (
           <button
@@ -581,7 +583,7 @@ export function BarbersView(props: BarbersViewProps) {
       {barbers.length > 1 && (
         <div class="list-toolbar">
           <span class="field-hint">
-            Mostrando {barbers.length} barberos ({expandedUids.size} expandido{expandedUids.size === 1 ? '' : 's'}).
+            Mostrando {barbers.length} {staffPluralLower} ({expandedUids.size} expandido{expandedUids.size === 1 ? '' : 's'}).
           </span>
           <div class="btn-row">
             <button
@@ -608,7 +610,7 @@ export function BarbersView(props: BarbersViewProps) {
 
       {barbers.length === 0 ? (
         <section class="surface-card empty-state">
-          <p>Todavía no hay barberos configurados.</p>
+          <p>Todavía no hay {staffPluralLower} en el equipo.</p>
           <p class="field-hint">
             Agrega a cada persona del equipo para que tus clientes puedan elegir con quién reservar y sus citas no se crucen.
           </p>
@@ -618,7 +620,7 @@ export function BarbersView(props: BarbersViewProps) {
             onClick={appendAndFocusBarber}
           >
             <IconPlus size={17} aria-hidden="true" />
-            {`Agregar primer ${staffSingularLower}`}
+            {`Agregar ${staffSingularLower}`}
           </button>
         </section>
       ) : (
@@ -629,7 +631,7 @@ export function BarbersView(props: BarbersViewProps) {
             const isHighlighted = highlightedUid === barber.uid;
             const link = calendarLink({ calendarId: barber.calendarId });
             const calendarCheck = calendarCheckFor(barber);
-            const displayName = barber.name.trim() || `Nuevo barbero #${index + 1}`;
+            const displayName = barber.name.trim() || `Nueva ficha #${index + 1}`;
             const servicesSummary =
               barber.serviceIds.length === 0
                 ? 'Todos los servicios'
@@ -720,7 +722,7 @@ export function BarbersView(props: BarbersViewProps) {
                     <button
                       type="button"
                       class="btn btn-sm"
-                      onClick={() => openExternalCalendar(link, barber.name || 'este barbero')}
+                      onClick={() => openExternalCalendar(link, barber.name || 'esta persona')}
                     >
                       <IconCalendar size={15} aria-hidden="true" />
                       Calendario
@@ -747,7 +749,7 @@ export function BarbersView(props: BarbersViewProps) {
                     <button
                       type="button"
                       class="btn btn-sm btn-danger-ghost btn-icon"
-                      title="Quitar barbero del borrador"
+                      title="Quitar tarjeta del borrador"
                       aria-label={`Quitar a ${displayName}`}
                       onClick={() => void handleRemoveBarber(barber)}
                     >
@@ -762,7 +764,7 @@ export function BarbersView(props: BarbersViewProps) {
                       <IconAlertTriangle size={18} aria-hidden="true" />
                       <strong>
                         {calendarCheck.state === 'unlinked'
-                          ? 'Este barbero no tiene calendario'
+                          ? 'Esta persona no tiene calendario'
                           : calendarCheck.state === 'forbidden'
                             ? 'Este calendario ya no es accesible'
                             : calendarCheck.state === 'missing'
@@ -1014,8 +1016,8 @@ export function BarbersView(props: BarbersViewProps) {
         <div class="sticky-save-bar">
           <span class={dirty ? 'text-warn' : 'text-muted'}>
             {dirty
-              ? 'Tienes cambios en barberos sin guardar.'
-              : 'Todos los cambios de barberos están guardados.'}
+              ? 'Tienes cambios en el equipo sin guardar.'
+              : 'Todos los cambios del equipo están guardados.'}
           </span>
           <div class="btn-row">
             {dirty && (

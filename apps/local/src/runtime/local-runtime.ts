@@ -330,6 +330,7 @@ export function createLocalRuntime(options: LocalRuntimeOptions = {}): LocalRunt
 
     traceStartup('start:storage-open-before');
     storage = createStorage(paths.sqliteDatabasePath);
+    storage.businessCatalog.syncFromBusinessConfig(business);
     traceStartup('start:storage-opened');
 
     const purgeStalePending = async (): Promise<void> => {

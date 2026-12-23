@@ -134,6 +134,38 @@ describe('desktop renderer config-model', () => {
     });
   });
 
+  it('preserva tipo de negocio y etiqueta profesional, con compatibilidad de alias', () => {
+    const raw: JsonObject = {
+      ...sampleRawConfig(),
+      tipoNegocio: 'odontologia',
+      etiquetaProfesional: { singular: 'doctora', plural: 'doctoras' },
+    };
+    const draft = configToFormDraft(raw);
+    expect(draft.businessType).toBe('odontologia');
+    expect(draft.staffLabelSingular).toBe('doctora');
+    expect(draft.staffLabelPlural).toBe('doctoras');
+
+    const saved = formDraftToConfig(draft, raw);
+    expect(saved.tipoNegocio).toBe('odontologia');
+    expect(saved.etiquetaProfesional).toEqual({ singular: 'doctora', plural: 'doctoras' });
+    expect(saved.businessType).toBeUndefined();
+    expect(saved.staffLabel).toBeUndefined();
+
+    // Quitar la etiqueta personalizada vuelve a usar la del perfil del rubro.
+    draft.staffLabelSingular = '  ';
+    draft.staffLabelPlural = '  ';
+    const cleared = formDraftToConfig(draft, raw);
+    expect(cleared.etiquetaProfesional).toBeUndefined();
+  });
+
+  it('normaliza a barbería un tipo de negocio desconocido proveniente de datos previos', () => {
+    const raw = { ...sampleRawConfig(), tipoNegocio: 'ferreteria' };
+    const draft = configToFormDraft(raw);
+    expect(draft.businessType).toBe('barberia');
+    const saved = formDraftToConfig(draft, raw);
+    expect(saved.tipoNegocio).toBe('barberia');
+  });
+
   it('genera IDs únicos si se agregan elementos nuevos con el mismo nombre', () => {
     const draft = configToFormDraft(undefined);
     const s1 = { ...createEmptyServiceDraft(), name: 'Corte' };

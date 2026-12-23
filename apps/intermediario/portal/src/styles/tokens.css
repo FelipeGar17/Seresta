@@ -1,0 +1,48 @@
+/* ==========================================================================
+   Seresta Web Ecosystem · Tokens de Marca y Escena (Listos para Motion/UI 2.0)
+   ========================================================================== */
+:root {
+  --brand-primary: #4f46e5;
+  --brand-primary-hover: #4338ca;
+  --brand-deep: #1e1b4b;
+  --brand-soft: #f5f3ff;
+  --brand-border: #ddd6fe;
+  --brand-accent: #ffc83d;
+  --brand-confirm: #2bb673;
+
+  --bg-app: #f4f5f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f9fc;
+  --bg-elevated: #eef2ff;
+
+  --text-primary: #181826;
+  --text-secondary: #525866;
+  --text-muted: #717684;
+  --text-on-dark: #ffffff;
+
+  --border-subtle: #e4e7ec;
+  --border-strong: #cbd5e1;
+
+  --bg-success: #e6f6ed;
+  --border-success: #9fdbb9;
+  --text-success: #146c3b;
+
+  --bg-warning: #fef5e1;
+  --border-warning: #f5d38e;
+  --text-warning: #8a5200;
+
+  --bg-danger: #fdecec;
+  --border-danger: #f5b5b5;
+  --text-danger: #9f1c1c;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-floating: 0 14px 36px rgba(30, 27, 75, 0.14);
+
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}

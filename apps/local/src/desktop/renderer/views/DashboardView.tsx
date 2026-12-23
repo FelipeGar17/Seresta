@@ -200,7 +200,7 @@ export function DashboardView(props: DashboardViewProps) {
     if (nextClosed) {
       const confirmed = await confirmAction({
         title: '¿Cerrar la agenda de hoy para todo el negocio?',
-        text: `Hoy (${todayFormatted}) nadie podrá agendar nuevas citas con ningún barbero. Puedes reabrir el día con un clic cuando quieras.`,
+        text: `Hoy (${todayFormatted}) nadie podrá agendar nuevas citas con ningún ${staffSingularLower}. Puedes reabrir el día con un clic cuando quieras.`,
         confirmText: 'Sí, cerrar hoy',
         cancelText: 'No, mantener abierto',
         tone: 'warning',
@@ -268,8 +268,8 @@ export function DashboardView(props: DashboardViewProps) {
       try {
         await props.onSaveConfig(withBarberActive(currentConfig, barber.id, false));
         notify.info(
-          `${barber.name} quedó inactivo`,
-          'Ya no recibe nuevas citas. Puedes reactivarlo en la sección «Barberos».',
+          `${barber.name} quedó sin recibir citas`,
+          `Ya no recibe nuevas citas. Puedes reactivarlo en la sección «${staffPlural}».`,
         );
       } catch (error) {
         notify.error(`No se pudo desactivar a ${barber.name}`, errorMessage(error));

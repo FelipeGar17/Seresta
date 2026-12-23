@@ -2,7 +2,7 @@ import {
   rememberConfirmedBusiness,
   type RememberedBusiness,
 } from './business-resolver.js';
-import type { D1Database } from './index.js';
+import type { D1Database } from './shared/contracts.js';
 
 interface RememberedBusinessRow {
   business_id: string;

@@ -24,6 +24,13 @@
   configLinkBarberCalendar: 'config:link-barber-calendar',
   calendarVerify: 'calendar:verify',
   calendarCreateForBarber: 'calendar:create-for-barber',
+  migrationGetOffer: 'migration:get-offer',
+  migrationApply: 'migration:apply',
+  migrationDismiss: 'migration:dismiss',
+  backupList: 'backup:list',
+  backupCreateLocal: 'backup:create-local',
+  backupExport: 'backup:export',
+  backupRestore: 'backup:restore',
 } as const;
 
 export type RuntimeUiState =
@@ -167,4 +174,65 @@ export interface CreateBarberCalendarResult {
   shared?: boolean;
   shareError?: string;
   error?: string;
+}
+
+/** Categorías que la migración legacy puede copiar a userData. */
+export type MigrationItemKey =
+  | 'businessConfigPath'
+  | 'sqliteDatabasePath'
+  | 'whatsappAuthDataPath'
+  | 'googleAuthDir';
+
+export interface MigrationItemSummary {
+  key: MigrationItemKey;
+  kind: 'file' | 'directory';
+  /** Cantidad de archivos; en un archivo individual es 1. */
+  fileCount: number;
+  sizeBytes: number;
+}
+
+export type MigrationOfferStatus = 'none' | 'pending' | 'dismissed' | 'completed';
+
+export interface MigrationOffer {
+  status: MigrationOfferStatus;
+  items: MigrationItemSummary[];
+  updatedAt?: string;
+}
+
+export interface MigrationApplyResult {
+  ok: boolean;
+  items: MigrationItemSummary[];
+  updatedAt?: string;
+  error?: string;
+}
+
+export type BackupKind = 'manual' | 'pre-update' | 'pre-restore' | 'other';
+
+export interface BackupFileSummary {
+  /** Nombre de archivo sin ruta completa. */
+  name: string;
+  kind: BackupKind;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface BackupListResult {
+  files: BackupFileSummary[];
+}
+
+export interface BackupLocalResult {
+  created: boolean;
+  fileName?: string;
+}
+
+export interface BackupExportResult {
+  saved: boolean;
+  fileName?: string;
+}
+
+export interface BackupRestoreResult {
+  restored: boolean;
+  fileName?: string;
+  safetyBackupFile?: string;
+  restoredDatabase: boolean;
 }

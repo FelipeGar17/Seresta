@@ -10,7 +10,7 @@ import {
   createEmptyServiceDraft,
   formDraftToConfig,
 } from '../config-model.js';
-import { UI_BUSINESS_PROFILES } from '../business-profile-ui.js';
+import { UI_BUSINESS_PROFILES, getUiBusinessProfile } from '../business-profile-ui.js';
 import type { BusinessFormDraft, JsonObject, ServiceDraft } from '../config-model.js';
 import { confirmAction, notify } from '../notify.js';
 
@@ -267,7 +267,7 @@ export function ConfigView(props: ConfigViewProps) {
                 <input
                   type="text"
                   class="input"
-                  placeholder="Ej: Barbería El Corte"
+                  placeholder={`Ej: ${getUiBusinessProfile(draft.businessType).displayName} Central`}
                   value={draft.name}
                   onInput={(e) => patchDraft({ name: e.currentTarget.value })}
                 />
@@ -326,7 +326,7 @@ export function ConfigView(props: ConfigViewProps) {
                   <input
                     type="text"
                     class="input"
-                    placeholder="Opcional si ya usas calendarios por barbero"
+                    placeholder="Opcional si ya usas calendarios individuales del equipo"
                     value={draft.calendarId}
                     onInput={(e) => patchDraft({ calendarId: e.currentTarget.value })}
                   />
