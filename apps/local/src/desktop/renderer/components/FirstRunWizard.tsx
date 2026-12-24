@@ -487,7 +487,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                   <input
                     type="text"
                     class="input"
-                    placeholder={draft.businessType === 'barberia' ? 'Ej: Barbería El Corte' : `Ej: ${profile.displayName} Centro`}
+                    placeholder={`Ej: ${profile.displayName} Centro`}
                     value={draft.name}
                     onInput={(e) => patchDraft({ name: e.currentTarget.value })}
                   />
@@ -599,7 +599,7 @@ export function FirstRunWizard(props: FirstRunWizardProps) {
                     <input
                       type="text"
                       class="input"
-                      placeholder="Ej: Corte clásico"
+                      placeholder="Ej: Nombre del servicio"
                       value={service.name}
                       onInput={(e) => updateService(service.uid, { name: e.currentTarget.value })}
                     />

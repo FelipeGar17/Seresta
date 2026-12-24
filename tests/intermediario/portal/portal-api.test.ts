@@ -461,4 +461,43 @@ describe('Portal API (Carril B · Fase 3)', () => {
       ['cristian'],
     );
   });
+
+  it('runs free-text public demo chat against the real ConversationCoordinator without external calls', async () => {
+    const { env } = createPortalTestEnv();
+
+    const firstRes = await handlePortalApiRequest(
+      new Request('https://api.seresta.example/api/demo/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          businessType: 'odontologia',
+          message: '¿Qué servicios tienen?',
+          history: [],
+        }),
+      }),
+      env,
+    );
+    expect(firstRes.status).toBe(200);
+    const firstData = (await firstRes.json()) as {
+      turn: { businessType: string; reply: string };
+    };
+    expect(firstData.turn.businessType).toBe('odontologia');
+    expect(firstData.turn.reply).toMatch(/Limpieza dental|Valoración/i);
+
+    const secondRes = await handlePortalApiRequest(
+      new Request('https://api.seresta.example/api/demo/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          businessType: 'odontologia',
+          message: 'Quiero agendar una valoración',
+          history: [{ role: 'user', text: '¿Qué servicios tienen?' }],
+        }),
+      }),
+      env,
+    );
+    expect(secondRes.status).toBe(200);
+    const secondData = (await secondRes.json()) as {
+      turn: { reply: string; state: string };
+    };
+    expect(secondData.turn.reply).toMatch(/odontólogo|fecha|día/i);
+  });
 });

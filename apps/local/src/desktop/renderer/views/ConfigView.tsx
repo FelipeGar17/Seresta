@@ -378,7 +378,7 @@ export function ConfigView(props: ConfigViewProps) {
                     type="text"
                     class="input"
                     data-focus-role="service-name"
-                    placeholder="Ej: Corte clásico"
+                    placeholder="Ej: Nombre del servicio"
                     value={service.name}
                     onInput={(e) => updateService(service.uid, { name: e.currentTarget.value })}
                   />

@@ -5,6 +5,7 @@ import {
   parseCookieHeader,
   SESSION_COOKIE_NAME,
 } from './crypto-auth.js';
+import { runPublicDemoChatTurn } from './demo-simulator.js';
 import {
   D1OwnerStore,
   isSerestaModality,
@@ -109,6 +110,35 @@ export const handlePortalApiRequest = async (
 
   if (path === '/api/catalog/profiles' && request.method === 'GET') {
     return json(200, { catalog: getPublicCatalogPayload() }, corsHeaders);
+  }
+
+  if (path === '/api/demo/chat' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const rawHistory = Array.isArray(body.history) ? body.history : [];
+      const history = rawHistory
+        .filter(
+          (entry): entry is { role: 'user'; text: string } =>
+            isRecord(entry) &&
+            entry.role === 'user' &&
+            typeof entry.text === 'string',
+        )
+        .map((entry) => ({ role: 'user' as const, text: entry.text }));
+
+      const turn = await runPublicDemoChatTurn({
+        businessType:
+          typeof body.businessType === 'string' ? body.businessType : undefined,
+        history,
+        message: typeof body.message === 'string' ? body.message : '',
+      });
+      return json(200, { turn }, corsHeaders);
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'No se pudo procesar el mensaje de prueba.';
+      return json(400, { error: msg }, corsHeaders);
+    }
   }
 
   if (!env.PORTAL_SESSION_SECRET || env.PORTAL_SESSION_SECRET.trim().length < 16) {
